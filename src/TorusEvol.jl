@@ -11,6 +11,8 @@ import FastGaussQuadrature
 using LinearAlgebra
 using LogExpFunctions
 
+import BioStructures
+
 include("processes/AbstractProcess.jl")
 include("quadrature.jl")
 include("processes/WrappedNormal.jl")
@@ -22,14 +24,16 @@ include("processes/RegimeProcess.jl")
 include("processes/OrnsteinUhlenbeck.jl")
 include("processes/marginalisation.jl")
 
-include("models/WAG.jl")
+include("objects/proteins.jl")
+include("plotting.jl")
 
 export
     WrappedNormal, WrappedDiffusion, ResettingProcess, substitution_process,
-    statdist, transdist, transdist!, jointlogpdf!,
-    TupleProduct, RegimeProcess, ProductProcess, frozen_regimes, switching_regimes,
+    statdist, transdist, transdist!, jointlogpdf!, drift, Trajectory, trajectory, advance, randtrans_event,
+    TupleProduct, RegimeProcess, ProductProcess, frozen_regimes, switching_regimes, regime_probabilities,
     domain, Grid, Adaptive, quadrature, integrate,
-    WAG_substitution_process,
+    AMINO_ACIDS, AMINO_ACID_IDS, CHEMICAL_CLASSES, CHEMICAL_ORDER, three_letter, chemical_class, sites, protein_chain,
+    substitutionplot, substitutionplot!, regimespans, regimespans!, transitionplot, transitionplot!,
     OrnsteinUhlenbeck, descendants_logpdf, ancestral_posterior
 
 end #TorusEvol

@@ -7,7 +7,7 @@ end
 
 @testitem "marginalisation CTMC" setup=[Common] begin
     ts = [0.4, 1.0, 2.5]
-    substitution = WAG_substitution_process()
+    substitution = substitution_process(:WAG)
     states = [3, 3, 17]
     P = [TorusEvol.transmat(substitution, t) for t in ts]
     bruteforce = log(sum(probs(statdist(substitution))[x] * prod(P[k][x, states[k]] for k in eachindex(ts)) for x in 1:20))

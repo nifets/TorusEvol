@@ -102,3 +102,20 @@ function substitution_process(S::LowerTriangular, Π::AbstractVector; r = 1.0)
 
     return CTMC(Π, Q)
 end
+
+const PAML_DIR = pkgdir(@__MODULE__, "data", "paml")
+
+function read_paml(path)
+    numbers = filter(!isnothing, tryparse.(Float64, split(read(path, String))))
+    S = zeros(20, 20)
+    for ((i, j), s) in zip([(i, j) for i in 2:20 for j in 1:i-1], numbers)
+        S[i, j] = s
+    end
+    frequencies = numbers[191:210]
+    return LowerTriangular(S), frequencies ./ sum(frequencies)
+end
+
+function substitution_process(model::Symbol; r=1.0, frequencies=nothing)
+    S, model_frequencies = read_paml(joinpath(PAML_DIR, "$(lowercase(String(model))).dat"))
+    return substitution_process(S, something(frequencies, model_frequencies); r)
+end

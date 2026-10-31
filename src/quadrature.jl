@@ -22,6 +22,10 @@ DomainSets.width(d::PeriodicInterval) = DomainSets.width(d.interval)
 DomainSets.leftendpoint(d::PeriodicInterval) = DomainSets.leftendpoint(d.interval)
 Base.in(x, d::PeriodicInterval) = in(x, d.interval)
 
+isperiodic(::PeriodicInterval) = true
+isperiodic(domain::DomainSets.ProductDomain) = all(isperiodic, DomainSets.components(domain))
+isperiodic(domain) = false
+
 struct GaussianDomain{D<:MvNormal}
     reference::D
 end

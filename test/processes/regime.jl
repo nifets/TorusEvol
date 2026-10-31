@@ -1,6 +1,6 @@
 @testsnippet Regimes begin
-    helix = (WAG_substitution_process(), WrappedDiffusion(-1.0, -0.8, 1.0, 1.0, 1.0, 1.0, 0.5))
-    sheet = (WAG_substitution_process(; r=2.0), WrappedDiffusion(-2.0, 2.2, 1.0, 3.0, 1.0, 2.0, 0.5))
+    helix = (substitution_process(:WAG), WrappedDiffusion(-1.0, -0.8, 1.0, 1.0, 1.0, 1.0, 0.5))
+    sheet = (substitution_process(:WAG; r=2.0), WrappedDiffusion(-2.0, 2.2, 1.0, 3.0, 1.0, 2.0, 0.5))
     site_statistics = [[x -> x[1] == regime for regime in 1:2];
                        [x -> x[2] == state for state in (1, 8, 14)];
                        [x -> cos(x[3][1]), x -> sin(x[3][2]), x -> cos(x[3][1] - x[3][2])]]

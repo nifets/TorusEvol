@@ -17,6 +17,7 @@ Base.length(p::OrnsteinUhlenbeck) = length(p.μ)
 Statistics.mean(p::OrnsteinUhlenbeck) = p.μ
 
 statdist(p::OrnsteinUhlenbeck) = MvNormal(p.μ, p.statcov)
+drift(p::OrnsteinUhlenbeck, x::AbstractVector{<:Real}) = p.A * (p.μ .- x)
 
 function transdist(p::OrnsteinUhlenbeck, t::Real, x₀::AbstractVector{<:Real})
     B = drift_coefficient(p.A, t)

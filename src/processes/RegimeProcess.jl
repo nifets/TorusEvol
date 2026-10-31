@@ -63,5 +63,22 @@ function transdist(p::RegimeProcess, t, x::Tuple)
     return RegimeMixture(log.(switching_probs), components)
 end
 
+function randtrans_event(rng::AbstractRNG, p::RegimeProcess, t, x::Tuple)
+    regime, coordinates = first(x), Base.tail(x)
+    switching_probs = max.(transmat(p.regime_chain, t)[regime, :], 0)
+    destination = rand(rng, Categorical(switching_probs ./ sum(switching_probs)))
+    destination == regime || return ((destination, rand(rng, regime_statdist(p.regimes[destination]))...), true)
+    stay_prob = exp(t * p.regime_chain.Q[regime, regime])
+    rand(rng) * switching_probs[regime] < stay_prob || return ((regime, rand(rng, regime_statdist(p.regimes[regime]))...), true)
+    steps = map((process, coordinate) -> randtrans_event(rng, process, t, coordinate), p.regimes[regime], coordinates)
+    return ((regime, first.(steps)...), any(last.(steps)))
+end
+
+function regime_probabilities(p::RegimeProcess, coordinates::Tuple)
+    stationary = statdist(p)
+    logprobs = [stationary.logweights[r] + logpdf(component, coordinates) for (r, component) in enumerate(stationary.components)]
+    return Categorical(softmax(logprobs))
+end
+
 Base.show(io::IO, p::RegimeProcess) =
     print(io, "RegimeProcess(regimes: ", num_regimes(p), ", coords: ", num_coords(p), ", weights: ", probs(statdist(p.regime_chain)), ")")

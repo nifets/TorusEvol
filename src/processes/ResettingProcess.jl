@@ -27,6 +27,12 @@ function resetprobs(γ::Real, t::Real)
 end
 
 statdist(j::ResettingProcess) = statdist(j.raw_process)
+drift(j::ResettingProcess, x::AbstractVector{<:Real}) = drift(j.raw_process, x)
+
+function randtrans_event(rng::AbstractRNG, j::ResettingProcess, t, x)
+    rand(rng) < resetprobs(j.γ, t).jump_prob && return (rand(rng, statdist(j)), true)
+    return randtrans_event(rng, j.raw_process, t, x)
+end
 transdist(j::ResettingProcess, t::Real, x₀::AbstractVector{<:Real}) = ResettingProcessTransition(j, t, x₀)
 function transdist!(r::AbstractVector{<:ResettingProcessTransition}, j::ResettingProcess{S, T},
                     t::Real, X₀::AbstractVecOrMat{<:Real}) where {S, T}

@@ -114,6 +114,13 @@ end
 𝑎(t, r, q) =  exp(r * t) * cosh(q*t) - r * 𝑏(t, r, q)
 𝑏(t, r, q) = iszero(q) ? exp(r * t) * t : exp(r * t) * sinh(q * t) / q
 
+function drift(p::WrappedDiffusion, x::AbstractVector{<:Real})
+    wn = statdist(p)
+    windings = eachcol(lattice(wn))
+    weights = softmax([logpdf(unwrapped(wn), cmod(x) .+ k) for k in windings])
+    return p.A * sum(w .* (p.μ .- k .- cmod(x)) for (w, k) in zip(weights, windings))
+end
+
 # Γₜ - accumulated covariance through time
 function transition_covariance(𝚯::WrappedDiffusion, t::Real)
     t > zero(t) || throw(ArgumentError("t must be positive"))
