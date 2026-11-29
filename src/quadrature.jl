@@ -83,3 +83,6 @@ integrate(f, domains::Tuple{Any}, rule::Adaptive) = integrate(x -> f((x,)), only
 
 integrate(f, domains::Tuple, rule::Adaptive) =
     integrate(x -> integrate(rest -> f((x, rest...)), Base.tail(domains), rule), first(domains), rule)
+
+domain(d::DiscreteUnivariateDistribution) = support(d)
+domain(d::Dirac) = [d.value]

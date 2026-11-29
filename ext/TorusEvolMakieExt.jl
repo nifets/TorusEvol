@@ -100,23 +100,17 @@ end
 
 @recipe TrajectoryPlot (path,) begin
     coordinates = Makie.automatic
-    wraps = Makie.automatic
     color = nothing
     colormap = :viridis
     colorrange = Makie.automatic
-    linewidth = 2
+    markersize = 6
     tail = nothing
     head = true
     headcolor = :white
-    jumps = Makie.automatic
-    jumpcolor = :white
 end
 
 default_coordinates(space::Tuple) = (index = findfirst(isperiodic, space); state -> state[index])
 default_coordinates(_) = identity
-
-default_wraps(space::Tuple, coordinates) = coordinates === Makie.automatic && any(isperiodic, space)
-default_wraps(space, _) = isperiodic(space)
 
 position_function(path, coordinates) = resolve(coordinates, default_coordinates(domain(path.process)))
 
@@ -137,24 +131,16 @@ function path_colours(values, colormap, colorrange, fades)
 end
 
 function Makie.plot!(plot::TrajectoryPlot)
-    inputs = (plot.path, plot.coordinates, plot.wraps, plot.color, plot.colormap, plot.colorrange, plot.tail)
-    geometry = lift(inputs...) do path, coordinates, wraps, color, colormap, colorrange, tail
+    inputs = (plot.path, plot.coordinates, plot.color, plot.colormap, plot.colorrange, plot.tail)
+    geometry = lift(inputs...) do path, coordinates, color, colormap, colorrange, tail
         points = path_points(path, coordinates)
         visible = window(length(points), tail)
         fades = isnothing(tail) ? ones(length(visible)) : range(0, 1; length=length(visible))
         colours = path_colours(Float64.(something(color, path.ts))[visible], colormap, colorrange, fades)
-        wrapping = resolve(wraps, default_wraps(domain(path.process), coordinates))
-        breaks = wrapping ? wraps_between(points[visible]) : falses(length(visible))
-        return (; line=insert_breaks(points[visible], breaks, first(points) * NaN),
-                colours=insert_breaks(colours, breaks, RGBAf(0, 0, 0, 0)), head=[last(points)])
+        return (; points=points[visible], colours, head=[last(points)])
     end
-    jump_segments = lift(plot.path, plot.coordinates, plot.jumps, plot.tail) do path, coordinates, jumps, tail
-        points = path_points(path, coordinates)
-        visible = window(length(points), tail)
-        [points[i] for k in resolve(jumps, findall(path.jumps)) if k > first(visible) for i in (k - 1, k)]
-    end
-    lines!(plot, lift(g -> g.line, geometry); color=lift(g -> g.colours, geometry), linewidth=plot.linewidth)
-    linesegments!(plot, jump_segments; color=plot.jumpcolor, linestyle=:dash, linewidth=plot.linewidth)
+    scatter!(plot, lift(g -> g.points, geometry); color=lift(g -> g.colours, geometry),
+             markersize=plot.markersize, strokewidth=0)
     scatter!(plot, lift(g -> g.head, geometry); color=plot.headcolor, markersize=12,
              strokecolor=:black, strokewidth=1, visible=plot.head)
     return plot

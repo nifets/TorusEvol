@@ -4,13 +4,13 @@
     general = OrnsteinUhlenbeck([0.5, -1.0], 2S, S / C)
     @test cov(statdist(general)) ≈ C
     test_process(general; statistics=[x -> x[1], x -> x[2]^2, x -> x[1] * x[2]], ts=(0.3, 1.0, 3.0),
-                 rule=Grid(30), stationary_rtol=1e-6, semigroup_rtol=1e-6)
+                 rule=Grid(30), semigroup_rtol=1e-6)
 end
 
 @testitem "OU isotropic properties" setup=[Common, Properties] tags=[:property] begin
     isotropic = OrnsteinUhlenbeck([0.5, -1.0, 2.0], 1.5, 0.7)
     test_process(isotropic; statistics=[x -> x[1], x -> x[2]^2, x -> x[1] * x[2]], ts=(0.3, 1.0, 3.0),
-                 rule=Grid(30), grid=Grid(20), stationary_rtol=1e-6, semigroup_rtol=1e-6)
+                 rule=Grid(30), grid=Grid(20), semigroup_rtol=1e-6)
 end
 
 @testitem "OU isotropic closed form and equivalence" setup=[Common] begin

@@ -13,27 +13,34 @@ using LogExpFunctions
 
 import BioStructures
 
-include("processes/AbstractProcess.jl")
+include("proteins.jl")
+
+include("processes/abstract_process.jl")
 include("quadrature.jl")
-include("processes/WrappedNormal.jl")
-include("processes/WrappedDiffusion.jl")
-include("processes/ResettingProcess.jl")
-include("processes/CTMC.jl")
-include("processes/TupleProduct.jl")
-include("processes/RegimeProcess.jl")
-include("processes/OrnsteinUhlenbeck.jl")
+include("distributions/labelled_categorical.jl")
+include("distributions/wrapped_normal.jl")
+include("processes/wrapped_diffusion.jl")
+include("processes/resetting_process.jl")
+include("processes/ctmc.jl")
+include("distributions/tuple_product.jl")
+include("processes/regime_process.jl")
+include("processes/ornstein_uhlenbeck.jl")
 include("processes/marginalisation.jl")
 
-include("objects/proteins.jl")
+include("alignments/alignments.jl")
+include("alignments/alignment_hmm.jl")
+include("alignments/tkf92.jl")
+
 include("plotting.jl")
 
 export
     WrappedNormal, WrappedDiffusion, ResettingProcess, substitution_process,
-    statdist, transdist, transdist!, jointlogpdf!, drift, Trajectory, trajectory, advance, randtrans_event,
-    TupleProduct, RegimeProcess, ProductProcess, frozen_regimes, switching_regimes, regime_probabilities,
+    statdist, transdist, transdist!, jointlogpdf!, drift, Trajectory, trajectory, advance,
+    TupleProduct, RegimeProcess, ProductProcess, frozen_regimes, switching_regimes, regime_posterior,
     domain, Grid, Adaptive, quadrature, integrate,
     AMINO_ACIDS, AMINO_ACID_IDS, CHEMICAL_CLASSES, CHEMICAL_ORDER, three_letter, chemical_class, sites, protein_chain,
     substitutionplot, substitutionplot!, regimespans, regimespans!, transitionplot, transitionplot!,
-    OrnsteinUhlenbeck, descendants_logpdf, ancestral_posterior
+    OrnsteinUhlenbeck, descendants_logpdf, ancestral_posterior,
+    Alignment, num_sequences, sequence_lengths, AlignmentHMM, AlignmentPosterior, TKF92
 
 end #TorusEvol

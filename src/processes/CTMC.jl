@@ -58,6 +58,8 @@ function transdist(c::CTMC, t::Real, x₀::Integer)
 end
 transdist(c::CTMC, t::Real, x₀::AbstractArray) = transdist(c, t, only(x₀))
 
+holding_probability(c::CTMC, t::Real, state::Integer) = exp(t * c.Q[state, state])
+
 num_states(c::CTMC) = size(c.Q, 1)
 
 

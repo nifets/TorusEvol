@@ -17,13 +17,13 @@ end
 @testitem "frozen regimes properties" setup=[Common, Properties, Regimes] tags=[:property, :slow] begin
     frozen = RegimeProcess(frozen_regimes([0.3, 0.7]), [helix, sheet])
     test_process(frozen; statistics=site_statistics, ts=(0.5, 2.0), rule=Grid(40), grid=Grid(40),
-                 converges=false, stationary_rtol=1e-3, semigroup_rtol=0.15)
+                 converges=false, semigroup_rtol=0.15)
 end
 
 @testitem "switching regimes properties" setup=[Common, Properties, Regimes] tags=[:property, :slow] begin
     switching = RegimeProcess(switching_regimes([0.3, 0.7], 0.7), [helix, sheet])
     test_process(switching; statistics=site_statistics, ts=(0.5, 2.0), rule=Grid(40), grid=Grid(40),
-                 stationary_rtol=1e-3, semigroup_rtol=0.15)
+                 semigroup_rtol=0.15)
 end
 
 @testitem "instant switching is stationary" setup=[Common, Properties, Regimes] begin
@@ -32,4 +32,17 @@ end
     nodes, _ = quadrature(Grid(10), domain(instant))
     @test batchlogpdf(transdist(instant, 0.5, x), nodes) ≈ batchlogpdf(statdist(instant), nodes)
     @test_throws DimensionMismatch RegimeProcess(frozen_regimes([1.0]), [helix, sheet])
+end
+
+@testitem "regime primitives recompose transdist" setup=[Common, Regimes] begin
+    process = RegimeProcess(switching_regimes([0.3, 0.7], 0.7), [helix, sheet])
+    t = 0.5
+    x, y = rand(statdist(process)), rand(statdist(process))
+    regime, coordinates = first(x), Base.tail(x)
+    transitions = TorusEvol.regime_transdist(process, t, regime)
+    @test sum(probs(transitions)) ≈ 1
+    recomposed = sum(pdf(transitions, (destination, switched)) *
+                     pdf(TorusEvol.coordinate_transdist(process, t, regime, coordinates, destination, switched), Base.tail(y))
+                     for (destination, switched) in support(transitions) if destination == first(y))
+    @test recomposed ≈ pdf(transdist(process, t, x), y)
 end

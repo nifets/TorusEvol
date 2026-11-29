@@ -131,9 +131,8 @@ let
 
     Legend(fig[2, 1],
            [[PolyElement(color=colour) for colour in regime_colours],
-            [LineElement(color=:gray30, linestyle=:dash),
-             MarkerElement(marker=:circle, color=:white, strokecolor=:black, strokewidth=1)]],
-           [regime_names, ["jump (switch or reset)", "current state"]],
+            [MarkerElement(marker=:circle, color=:white, strokecolor=:black, strokewidth=1)]],
+           [regime_names, ["current state"]],
            ["regime", "trajectory"]; orientation=:horizontal, framevisible=false, nbanks=1)
     fig
 end
@@ -261,7 +260,7 @@ begin
     protein_dt = 0.001
     initial_states = map(protein) do (aa, angles, _)
         filled = [isnan(angle) ? -1.0 : angle for angle in angles]
-        (mode(regime_probabilities(regimes, (aa, filled))), aa, filled)
+        (mode(regime_posterior(regimes, (aa, filled))), aa, filled)
     end
 end
 
