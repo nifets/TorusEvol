@@ -334,6 +334,53 @@ let protein_tick
     nothing
 end
 
+# ╔═╡ f7f36f3b-ffd8-451b-aa5a-1f3c2d24e894
+md"""
+## Insertions and deletions
+"""
+
+# ╔═╡ 7cc5065b-52b1-4b9e-b30c-d01436ccd2d4
+indels = SequenceProcess(TKF92(λ=0.1, μ=0.102, r=0.4), regimes)
+
+# ╔═╡ 3fdb6b48-9d70-4b32-a1ac-504bac459475
+begin
+    indel_live = Observable(initial_states)
+    indel_time = Observable(0.0)
+    indel_lengths = Observable(Point2f[(0, length(initial_states))])
+end
+
+# ╔═╡ a92551f1-2232-4481-b56c-628ac057e2cc
+let
+    rebuild(states) = get_backbone(protein_chain(getindex.(states, 2), [s[3][1] for s in states], [s[3][2] for s in states]))
+    frame = lift(indel_live) do states
+        colours = [Makie.to_color(regime_colours[first(state)]) for state in states]
+        surface, vertex_colours = ribbon_mesh(rebuild(states), colours)
+        return (; surface, vertex_colours)
+    end
+    fig = Figure(size=(700, 800))
+    ax = LScene(fig[1, 1]; show_axis=false)
+    mesh!(ax, @lift($frame.surface); color=@lift($frame.vertex_colours))
+    Label(fig[0, 1], @lift("t = $(round($indel_time; digits=2)) · $(length($indel_live)) sites"); fontsize=16, tellwidth=false)
+    length_axis = Axis(fig[2, 1]; height=120, xlabel="t", ylabel="length")
+    lines!(length_axis, indel_lengths)
+    on(_ -> autolimits!(length_axis), indel_lengths)
+    Legend(fig[3, 1], [PolyElement(color=colour) for colour in regime_colours], regime_names;
+           orientation=:horizontal, framevisible=false)
+    fig
+end
+
+# ╔═╡ a1bbbb76-b38e-48a3-a60b-f9a385b43c22
+@bind indel_tick PlutoUI.Clock(0.1)
+
+# ╔═╡ 8a646beb-d1d3-4dc1-b8b8-b8ae313d687c
+let indel_tick
+    indel_live[] = rand(transdist(indels, protein_dt, indel_live[]))
+    indel_time[] += protein_dt
+    push!(indel_lengths[], Point2f(indel_time[], length(indel_live[])))
+    notify(indel_lengths)
+    nothing
+end
+
 # ╔═╡ Cell order:
 # ╟─05824521-2532-47e4-9274-c1ed69029496
 # ╠═9a382f0f-7cce-46d6-86f0-d3ceaaf1a266
@@ -361,3 +408,9 @@ end
 # ╠═100b9e4c-efbb-4fe7-a819-a59d0f28f64c
 # ╠═31446b18-53bb-4da3-98cc-36074ce4bca6
 # ╠═ddc118d4-4f4a-4478-afeb-ea039897d120
+# ╟─f7f36f3b-ffd8-451b-aa5a-1f3c2d24e894
+# ╠═7cc5065b-52b1-4b9e-b30c-d01436ccd2d4
+# ╠═3fdb6b48-9d70-4b32-a1ac-504bac459475
+# ╠═a92551f1-2232-4481-b56c-628ac057e2cc
+# ╠═a1bbbb76-b38e-48a3-a60b-f9a385b43c22
+# ╠═8a646beb-d1d3-4dc1-b8b8-b8ae313d687c
