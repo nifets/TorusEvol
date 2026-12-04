@@ -1,0 +1,24 @@
+@testitem "TKF91 γ series is continuous" setup=[Common] begin
+    tkf = TKF91(λ=1.0, μ=1.1)
+    threshold = 1e-5 / tkf.μ
+    below, above = TorusEvol.fragment_probabilities(tkf, [threshold * (1 - 1e-9), threshold * (1 + 1e-9)]).γ
+    @test below ≈ above rtol=1e-6
+end
+
+@testitem "TKF91 star branches are pairs" setup=[Common] begin
+    tkf = TKF91(λ=1.0, μ=1.1)
+    ts = [1.0, 0.5]
+    n = 20_000
+    frequencies(alignments) = foldl((counts, a) -> (counts[a] = get(counts, a, 0) + 1; counts), alignments; init=Dict{Alignment,Int}())
+    star = AlignmentHMM(tkf, ts)
+    stars = [Alignment(rand(star)) for _ in 1:n]
+    for (branch, t) in enumerate(ts)
+        star_freqs = frequencies(alignment[[1, branch + 1]] for alignment in stars)
+        pair = AlignmentHMM(tkf, [t])
+        pair_freqs = frequencies(Alignment(rand(pair)) for _ in 1:n)
+        for alignment in first.(sort(collect(pair_freqs); by=last, rev=true)[1:20])
+            p, q = get(star_freqs, alignment, 0) / n, pair_freqs[alignment] / n
+            @test p ≈ q atol=5sqrt((p * (1 - p) + q * (1 - q)) / n)
+        end
+    end
+end

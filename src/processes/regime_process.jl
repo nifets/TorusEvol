@@ -47,20 +47,25 @@ num_coords(p::RegimeProcess) = length(first(p.regimes))
 
 coordinate_statdist(regime::Tuple) = TupleProduct(map(statdist, regime))
 coordinate_transdist(regime::Tuple, t, x::Tuple) = TupleProduct(map((process, coordinate) -> transdist(process, t, coordinate), regime, x))
-coordinate_transdist(p::RegimeProcess, t, regime, coordinates::Tuple, destination, switched) =
-    if switched
-        coordinate_statdist(p.regimes[destination])
-    else
-        coordinate_transdist(p.regimes[regime], t, coordinates)
-    end
+struct Stay end
+struct Jump
+    destination::Int
+end
+
+destination(regime::Integer, ::Stay) = regime
+destination(regime::Integer, jump::Jump) = jump.destination
+
+coordinate_statdist(p::RegimeProcess, regime) = coordinate_statdist(p.regimes[regime])
+coordinate_transdist(p::RegimeProcess, t, x::Tuple, regime::Integer, ::Stay) = coordinate_transdist(p.regimes[regime], t, x)
+coordinate_transdist(p::RegimeProcess, t, x::Tuple, regime::Integer, jump::Jump) = coordinate_statdist(p, jump.destination)
 
 regime_statdist(p::RegimeProcess) = statdist(p.regime_chain)
 function regime_transdist(p::RegimeProcess, t, regime)
     destinations = probs(transdist(p.regime_chain, t, regime))
     staying = holding_probability(p.regime_chain, t, regime)
-    transitions = [(regime, false); [(destination, true) for destination in eachindex(destinations)]]
-    ps = [staying; max.(destinations .- (eachindex(destinations) .== regime) .* staying, 0)]
-    return LabelledCategorical(transitions, ps)
+    jumps = copy(destinations)
+    jumps[regime] = max(jumps[regime] - staying, 0)
+    return LabelledCategorical(Union{Stay,Jump}[Stay(); Jump.(eachindex(jumps))], [staying; jumps])
 end
 
 statdist(p::RegimeProcess) =

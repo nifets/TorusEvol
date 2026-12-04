@@ -29,6 +29,7 @@ include("processes/marginalisation.jl")
 
 include("alignments/alignments.jl")
 include("alignments/alignment_hmm.jl")
+include("alignments/tkf91.jl")
 include("alignments/tkf92.jl")
 
 include("plotting.jl")
@@ -41,6 +42,6 @@ export
     AMINO_ACIDS, AMINO_ACID_IDS, CHEMICAL_CLASSES, CHEMICAL_ORDER, three_letter, chemical_class, sites, protein_chain,
     substitutionplot, substitutionplot!, regimespans, regimespans!, transitionplot, transitionplot!,
     OrnsteinUhlenbeck, descendants_logpdf, ancestral_posterior,
-    Alignment, num_sequences, sequence_lengths, AlignmentHMM, AlignmentPosterior, TKF92
+    Alignment, num_sequences, sequence_lengths, AlignmentHMM, AlignmentPosterior, TKF91, TKF92
 
 end #TorusEvol

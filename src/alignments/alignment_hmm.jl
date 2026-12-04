@@ -7,6 +7,9 @@ struct End <: AlignmentState end
 predecessor(pos, state) = pos - CartesianIndex(column(state))
 predecessor(pos, ::Union{Start,End}) = pos
 
+Alignment(path::AbstractVector{S}) where {S<:AlignmentState} =
+    Alignment(BitMatrix(reduce(hcat, collect.(column.(path)); init=falses(num_sequences(S), 0))))
+
 struct PathVariate <: VariateForm end
 
 struct AlignmentHMM{S<:AlignmentState,T<:Real} <: DiscreteDistribution{PathVariate}

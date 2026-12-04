@@ -41,8 +41,8 @@ end
     regime, coordinates = first(x), Base.tail(x)
     transitions = TorusEvol.regime_transdist(process, t, regime)
     @test sum(probs(transitions)) ≈ 1
-    recomposed = sum(pdf(transitions, (destination, switched)) *
-                     pdf(TorusEvol.coordinate_transdist(process, t, regime, coordinates, destination, switched), Base.tail(y))
-                     for (destination, switched) in support(transitions) if destination == first(y))
+    recomposed = sum(pdf(transitions, transition) *
+                     pdf(TorusEvol.coordinate_transdist(process, t, coordinates, regime, transition), Base.tail(y))
+                     for transition in support(transitions) if TorusEvol.destination(regime, transition) == first(y))
     @test recomposed ≈ pdf(transdist(process, t, x), y)
 end
