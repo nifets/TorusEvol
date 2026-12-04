@@ -5,8 +5,8 @@ end
 @testitem "substitution process rates and joint" setup=[Common] begin
     process = substitution_process(:WAG)
     @test TorusEvol.transmat(process, 0.0) ≈ I
-    @test -dot(diag(process.Q), probs(statdist(process))) ≈ 1
-    @test -dot(diag(substitution_process(:WAG; r=2.5).Q), probs(statdist(process))) ≈ 2.5
+    @test -dot(diag(TorusEvol.generator(process)), probs(statdist(process))) ≈ 1
+    @test -dot(diag(TorusEvol.generator(substitution_process(:WAG; r=2.5))), probs(statdist(process))) ≈ 2.5
     states = collect(1:20)
     joint = zeros(20, 20); jointlogpdf!(joint, process, 0.5, states, states)
     @test joint ≈ [logpdf(statdist(process), x) + logpdf(transdist(process, 0.5, x), y) for x in states, y in states]

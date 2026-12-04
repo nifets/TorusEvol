@@ -1,18 +1,37 @@
 # ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 # Continuous Time Markov Chain (time-reversible with discrete state)
-struct CTMC{D<:Categorical, M<:AbstractMatrix} <: AbstractProcess{D, Categorical}
-    statdist::D
+struct RateMatrix{M<:AbstractMatrix,S<:AbstractVector,E<:Eigen}
     Q::M
+    scale::S
+    spectrum::E
 end
+
+function RateMatrix(Q::AbstractMatrix, π::AbstractVector)
+    scale = sqrt.(π)
+    return RateMatrix(Q, scale, eigen(Symmetric(Diagonal(scale) * Q * Diagonal(inv.(scale)))))
+end
+
+transprobs(R::RateMatrix, t::Real, x₀::Integer) =
+    R.scale .* (R.spectrum.vectors * (exp.(t .* R.spectrum.values) .* R.spectrum.vectors[x₀, :])) ./ R.scale[x₀]
+transmat(R::RateMatrix, t::Real) =
+    Diagonal(inv.(R.scale)) * R.spectrum.vectors * Diagonal(exp.(t .* R.spectrum.values)) * R.spectrum.vectors' * Diagonal(R.scale)
+
+struct CTMC{D<:Categorical,R<:RateMatrix} <: AbstractProcess{D,Categorical}
+    statdist::D
+    rates::R
+end
+
+CTMC(statdist::Categorical, Q::AbstractMatrix) = CTMC(statdist, RateMatrix(Q, probs(statdist)))
 
 function CTMC(π::AbstractVector{<:Real}, Q::AbstractMatrix{<:Real})
     n = length(π)
     size(Q) == (n, n) || throw(DimensionMismatch("Q must be $n x $n"))
-    all(π .>= 0) || throw(ArgumentError("stationary probabilities must be nonnegative"))
+    all(π .> 0) || throw(ArgumentError("stationary probabilities must be positive"))
     isapprox(sum(π), one(eltype(π)); atol=1e-10) || throw(ArgumentError("stationary probabilities must sum to one"))
     all(isapprox.(vec(sum(Q; dims=2)), 0; atol=1e-10)) || throw(ArgumentError("rows of Q must sum to zero"))
     all(Q[i, j] >= 0 for i in 1:n for j in 1:n if i != j) || throw(ArgumentError("off-diagonal entries of Q must be nonnegaive"))
     all(isapprox.(transpose(π) * Q, 0; atol=1e-10)) || throw(ArgumentError("π must be stationary for Q"))
+    isapprox(Diagonal(π) * Q, transpose(Diagonal(π) * Q); atol=1e-10) || throw(ArgumentError("Q must be reversible with respect to π"))
 
     return CTMC(Categorical(π), Q)
 end
@@ -46,27 +65,29 @@ function statlogpdf!(r::AbstractVector{<:Real}, c::CTMC,
     return r
 end
 
-transmat(c::CTMC, t::Real) = exp(t * c.Q)
+generator(c::CTMC) = c.rates.Q
+transmat(c::CTMC, t::Real) = transmat(c.rates, t)
+transprobs(c::CTMC, t::Real, x₀::Integer) = transprobs(c.rates, t, x₀)
 
 statdist(c::CTMC) = c.statdist
 
 jointlp(c::CTMC, t::Real) = log.(transmat(c, t)) .+ reshape(log.(probs(statdist(c))), :, 1)
 
 function transdist(c::CTMC, t::Real, x₀::Integer)
-    probabilities = max.(transmat(c, t)[x₀, :], 0)
+    probabilities = max.(transprobs(c, t, x₀), 0)
     return Categorical(probabilities ./ sum(probabilities))
 end
 transdist(c::CTMC, t::Real, x₀::AbstractArray) = transdist(c, t, only(x₀))
 
-holding_probability(c::CTMC, t::Real, state::Integer) = exp(t * c.Q[state, state])
+holding_probability(c::CTMC, t::Real, state::Integer) = exp(t * generator(c)[state, state])
 
-num_states(c::CTMC) = size(c.Q, 1)
+num_states(c::CTMC) = size(generator(c), 1)
 
 
 Base.show(io::IO, c::CTMC) = print(io, "CTMC(" *
                                   "\nnum states: " * string(num_states(c)) *
                                   "\nstat dist: " * string(round.(statdist(c).p; digits=3)) *
-                                  "\nQ matrix: " * string(round.(c.Q; digits=3)) *
+                                  "\nQ matrix: " * string(round.(generator(c); digits=3)) *
                                   "\n)")
 
 
