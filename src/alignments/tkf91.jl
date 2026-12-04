@@ -38,7 +38,7 @@ insertion_branch(state::TKF91State) = state.ancestor ? 0 : findfirst(state.desce
 # are sorted by branch index
 pending_matches(matched::NTuple{D, Bool}, branch) where {D} = ntuple(k -> k > branch && matched[k], D)
 
-match_probability(matched, αs) = prod(m ? a : 1 - a for (m,a) in zip(matched, αs))
+match_probability(matched, αs) = prod((m ? a : 1 - a for (m,a) in zip(matched, αs)); init=1.0)
 
 # probability that the next event on a branch is an insertion
 # if the current fragment is an insertion or a match, the next one is one with prob β

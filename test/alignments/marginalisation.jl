@@ -14,3 +14,22 @@
     end
     @test marginalise(model, (1, 2, 3)).transitions ≈ model.transitions
 end
+
+@testitem "PathConditional recovers paths from their projection" setup=[Common] begin
+    model = AlignmentHMM(TKF92(λ=1.0, μ=1.1, r=0.4), [0.7, 0.3])
+    observed = (2, 3)
+    marginal = marginalise(model, observed)
+    n = 20_000
+    paths = map(1:n) do _
+        observed_path = rand(marginal)
+        d = PathConditional(model, observed, observed_path)
+        path = rand(d)
+        @test logpdf(marginal, observed_path) + logpdf(d, path) ≈ logpdf(model, path)
+        path
+    end
+    counts = foldl((counts, path) -> (counts[path] = get(counts, path, 0) + 1; counts), paths; init=Dict{eltype(paths),Int}())
+    for (path, count) in first(sort(collect(counts); by=last, rev=true), 20)
+        p = exp(logpdf(model, path))
+        @test count / n ≈ p atol=5sqrt(p * (1 - p) / n)
+    end
+end

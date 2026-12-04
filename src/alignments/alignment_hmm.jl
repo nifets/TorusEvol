@@ -10,6 +10,9 @@ predecessor(pos, ::Union{Start,End}) = pos
 Alignment(path::AbstractVector{S}) where {S<:AlignmentState} =
     Alignment(BitMatrix(reduce(hcat, collect.(column.(path)); init=falses(num_sequences(S), 0))))
 
+site_positions(path::AbstractVector{S}) where {S<:AlignmentState} =
+    accumulate((pos, state) -> pos .+ column(state), path; init=ntuple(_ -> 0, num_sequences(S)))
+
 struct PathVariate <: VariateForm end
 
 struct AlignmentHMM{S<:AlignmentState,T<:Real} <: DiscreteDistribution{PathVariate}

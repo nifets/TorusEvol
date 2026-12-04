@@ -29,3 +29,54 @@ function marginalise(model::AlignmentHMM{S}, observed::NTuple{N,Int}) where {S,N
         kept_transitions[2:end-1, end], kept_transitions[1,end])
 end
 
+struct PathConditional{M<:AlignmentHMM,N,P<:AbstractVector{<:ObservedState},T<:Real} <: DiscreteDistribution{PathVariate}
+    model::M
+    observed::NTuple{N,Int}
+    observed_path::P
+    kept::Vector{Int}
+    hidden::Vector{Int}
+    exit_probs::Matrix{T}
+    kept_transitions::Matrix{T}
+end
+
+function PathConditional(model::AlignmentHMM, observed::NTuple{N,Int}, observed_path::AbstractVector{<:ObservedState}) where {N}
+    (; A, kept, hidden, exit_probs) = silent_split(model, observed)
+    kept_transitions = max.(A[kept, kept] + A[kept, hidden] * exit_probs, 0)
+    return PathConditional(model, observed, observed_path, kept, hidden, exit_probs, kept_transitions)
+end
+
+state_indices(model::AlignmentHMM, path) =
+    [1; [findfirst(==(state), model.states) for state in path]; length(model.states)]
+
+kept_indices(d::PathConditional) = state_indices(d.model, [o.state for o in d.observed_path])
+
+function silent_bridge(rng::AbstractRNG, d::PathConditional, from, to)
+    A = d.model.transitions
+    exit_to = d.exit_probs[:, findfirst(==(to), d.kept)]
+    run, current = Int[], from
+    while true
+        weights = [A[current, to]; A[current, d.hidden] .* exit_to]
+        choice = rand(rng, Categorical(weights ./ sum(weights)))
+        choice == 1 && return run
+        current = d.hidden[choice-1]
+        push!(run, current)
+    end
+end
+
+function Base.rand(rng::AbstractRNG, d::PathConditional{<:AlignmentHMM{S}}) where {S}
+    indices = kept_indices(d)
+    path_indices = mapreduce(((from, to),) -> [silent_bridge(rng, d, from, to); to], vcat,
+                             zip(indices[1:end-1], indices[2:end]))
+    return S[d.model.states[i] for i in path_indices[1:end-1]]
+end
+
+transition_logpdf(transitions, indices) =
+    sum(log(transitions[from, to]) for (from, to) in zip(indices[1:end-1], indices[2:end]))
+
+function Distributions.logpdf(d::PathConditional, path::AbstractVector{<:AlignmentState})
+    indices = state_indices(d.model, path)
+    kept_path = filter(in(d.kept), indices)
+    kept_path == kept_indices(d) || return -Inf
+    positions = [findfirst(==(s), d.kept) for s in kept_path]
+    return transition_logpdf(d.model.transitions, indices) - transition_logpdf(d.kept_transitions, positions)
+end
