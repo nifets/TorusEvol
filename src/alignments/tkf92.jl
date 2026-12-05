@@ -27,6 +27,8 @@ num_sequences(::Type{<:TKF92State{D}}) where {D} = D + 1
 fragment_regime_dist(::Nothing, column, ts) = LabelledCategorical([nothing], [1.0])
 
 const FragmentRegimes{D} = Tuple{Int,NTuple{D,Union{Nothing,Stay,Jump}}}
+fragment_regimes_type(::Nothing, D) = Nothing
+fragment_regimes_type(::RegimeProcess, D) = FragmentRegimes{D}
 
 function fragment_regime_dist(p::RegimeProcess, column::NTuple{N, Bool}, ts) where {N}
     anc, descs = first(column), Base.tail(column)
@@ -63,9 +65,10 @@ function column_logpdf(p::RegimeProcess, ts, sequences, o::ObservedState{<:TKF92
             logpdf(coordinate_statdist(p, inserted), site.coordinates, Marginalise(quadrature_rule)) : -Inf
     end
     regime, transitions = state.regimes
-    destinations = [destination(regime, transition) for transition in transitions[present]]
-    all(coalesce(site.regime, dest) == dest for (site, dest) in zip(sites, destinations)) || return -Inf
-    return logpdf(coordinate_stardist(p, ts[present], regime, transitions[present]; quadrature_rule),
+    present_transitions = Union{Stay,Jump}[transitions[d] for d in present]
+    all(coalesce(site.regime, destination(regime, transition)) == destination(regime, transition)
+        for (site, transition) in zip(sites, present_transitions)) || return -Inf
+    return logpdf(coordinate_stardist(p, ts[present], regime, present_transitions; quadrature_rule),
                   [site.coordinates for site in sites])
 end
 
@@ -76,7 +79,8 @@ function AlignmentHMM(tkf::TKF92, process, ts::AbstractVector)
     options(link) = let dist = fragment_regime_dist(process, column(link), ts)
         [(regimes, p) for (regimes, p) in zip(support(dist), probs(dist)) if p > 0]
     end
-    entries = [(s, TKF92State(link, regimes), p)
+    State = TKF92State{length(ts),fragment_regimes_type(process, length(ts))}
+    entries = [(s, State(link, regimes), p)
                for (s, link) in enumerate(links_hmm.states) if link isa TKF91State
                for (regimes, p) in options(link)]
     indices, states, weights = getindex.(entries, 1), getindex.(entries, 2), getindex.(entries, 3)

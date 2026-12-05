@@ -39,7 +39,7 @@ end
                             [(substitution_process(:WAG), substitution_process(:LG)),
                              (substitution_process(:LG), substitution_process(:WAG))])
     ts = [0.3, 0.8, 1.5]
-    transitions = (TorusEvol.Stay(), TorusEvol.Jump(2), TorusEvol.Stay())
+    transitions = [TorusEvol.Stay(), TorusEvol.Jump(2), TorusEvol.Stay()]
     descendants = [(3, 7), (12, 1), (3, 9)]
     bruteforce = logsumexp(logpdf(TorusEvol.coordinate_statdist(regimes, 1), x) +
                            sum(logpdf(TorusEvol.coordinate_transdist(regimes, t, x, 1, transition), y)

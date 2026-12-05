@@ -65,7 +65,7 @@ function Base.rand(rng::AbstractRNG, d::SequenceTransition)
     path = rand(rng, PathConditional(model, (1,), rand(rng, posterior)))
     sites = [descendant_site(rng, process.site_process, t, state, ancestor, first(pos))
              for (state, pos) in zip(path, site_positions(path)) if last(column(state))]
-    return RegimeSequence(Int[site.regime for site in sites], [site.coordinates for site in sites])
+    return RegimeSequence(sites)
 end
 
 function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector;

@@ -24,7 +24,7 @@ function marginal(model::AlignmentHMM{S}, observed::NTuple{N,Int}) where {S,N}
         throw(ArgumentError("observed must be distinct sequence indices"))
     A, kept, hidden, exit_probs = silent_split(model, observed)
     kept_transitions = max.(A[kept, kept] + A[kept, hidden] * exit_probs, 0)
-    states = [ObservedState(state, observed) for state in model.states[kept[2:end-1]]]
+    states = ObservedState{S,N}[ObservedState(state, observed) for state in model.states[kept[2:end-1]]]
     return AlignmentHMM(states, kept_transitions[1,2:end-1], kept_transitions[2:end-1,2:end-1],
         kept_transitions[2:end-1, end], kept_transitions[1,end])
 end
@@ -46,7 +46,7 @@ function PathConditional(model::AlignmentHMM, observed::NTuple{N,Int}, observed_
 end
 
 state_indices(model::AlignmentHMM, path) =
-    [1; [findfirst(==(state), model.states) for state in path]; length(model.states)]
+    [1; Int[findfirst(==(state), model.states) for state in path]; length(model.states)]
 
 kept_indices(d::PathConditional) = state_indices(d.model, [o.state for o in d.observed_path])
 
