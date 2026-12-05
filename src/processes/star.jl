@@ -15,8 +15,9 @@ end
 
 function ancestral_logjoint(d::StarDistribution, descendants::AbstractVector)
     nodes, weights = quadrature(d.quadrature_rule, domain(d.process))
+    marginalise = Marginalise(d.quadrature_rule)
     logps = [log(w) + logpdf(statdist(d.process), x) +
-             sum(logpdf(transdist(d.process, t, x), y) for (t, y) in zip(d.ts, descendants); init=0.0)
+             sum(logpdf(transdist(d.process, t, x), y, marginalise) for (t, y) in zip(d.ts, descendants); init=0.0)
              for (x, w) in zip(eachpoint(nodes), weights)]
     return collect(eachpoint(nodes)), logps
 end

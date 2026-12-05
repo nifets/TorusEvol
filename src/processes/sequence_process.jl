@@ -1,15 +1,15 @@
 struct SequenceVariate <: VariateForm end
 
-struct RegimeSequence{C<:AbstractVector} <: AbstractVector{RegimeState}
-    regimes::Vector{Int}
+struct RegimeSequence{R<:AbstractVector{<:Union{Integer,Missing}},C<:AbstractVector} <: AbstractVector{RegimeState}
+    regimes::R
     coordinates::C
-    function RegimeSequence(regimes::AbstractVector{<:Integer}, coordinates::C) where {C<:AbstractVector}
+    function RegimeSequence(regimes::R, coordinates::C) where {R<:AbstractVector{<:Union{Integer,Missing}},C<:AbstractVector}
         length(regimes) == length(coordinates) || throw(DimensionMismatch("regimes and coordinates must have equal length"))
-        new{C}(collect(Int, regimes), coordinates)
+        new{R,C}(regimes, coordinates)
     end
 end
 RegimeSequence(sites::AbstractVector{<:RegimeState}) =
-    RegimeSequence(Int[site.regime for site in sites], [site.coordinates for site in sites])
+    RegimeSequence([site.regime for site in sites], [site.coordinates for site in sites])
 
 Base.size(s::RegimeSequence) = size(s.regimes)
 Base.getindex(s::RegimeSequence, i::Int) = RegimeState(s.regimes[i], s.coordinates[i])
@@ -43,7 +43,7 @@ struct SequenceTransition{P<:SequenceProcess,T<:Real,A<:RegimeSequence,M<:Alignm
     model::M
     posterior::Q
 end
-function transdist(sp::SequenceProcess, t, ancestor::RegimeSequence)
+function transdist(sp::SequenceProcess, t, ancestor::RegimeSequence{<:AbstractVector{<:Integer}})
     model = AlignmentHMM(sp.indel_model, sp.site_process, [t])
     pinned_regimes(o, (i,)) = ancestral_regime(o.state.regimes) == ancestor.regimes[i] ? 0.0 : -Inf
     posterior = AlignmentPosterior(marginal(model, (1,)), pinned_regimes, (length(ancestor),))
@@ -75,10 +75,5 @@ function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, seq
     return AlignmentPosterior(marginal(model, ntuple(d -> d+1, length(ts))), observed_column_logpdf, Tuple(length.(sequences)))
 end
 
-Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector) =
+Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector{<:RegimeSequence}) =
     AlignmentPosterior(d.process, d.ts, descendants; d.quadrature_rule).log_evidence
-
-function Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess})
-    ancestor = rand(rng, statdist(d.process))
-    return [rand(rng, transdist(d.process, t, ancestor)).coordinates for t in d.ts]
-end

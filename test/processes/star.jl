@@ -47,3 +47,17 @@ end
                            for x in ((a, b) for a in 1:20 for b in 1:20))
     @test logpdf(TorusEvol.coordinate_stardist(regimes, ts, 1, transitions), descendants) ≈ bruteforce
 end
+
+@testitem "stardist of a RegimeProcess sums over hidden descendant regimes" setup=[Common] begin
+    regimes = RegimeProcess(switching_regimes([0.6, 0.4], 1.0),
+                            [(TorusEvol.CTMC([0.5, 0.5], [-1.0 1.0; 1.0 -1.0]),),
+                             (TorusEvol.CTMC([0.8, 0.2], [-0.4 0.4; 1.6 -1.6]),)])
+    ts = [0.3, 1.2]
+    coordinates = [(1,), (2,)]
+    ancestors = [RegimeState(r, (a,)) for r in 1:2 for a in 1:2]
+    bruteforce = logsumexp(logpdf(statdist(regimes), x) +
+                           sum(logsumexp(logpdf(transdist(regimes, t, x), RegimeState(r, y)) for r in 1:2)
+                               for (t, y) in zip(ts, coordinates))
+                           for x in ancestors)
+    @test logpdf(stardist(regimes, ts), [RegimeState(missing, y) for y in coordinates]) ≈ bruteforce
+end

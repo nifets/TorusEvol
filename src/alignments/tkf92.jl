@@ -56,9 +56,17 @@ function column_logpdf(p::RegimeProcess, ts, sequences, o::ObservedState{<:TKF92
     state = o.state
     present = findall(Base.tail(column(state)))
     sites = [sequences[d][positions[d]] for d in present]
-    state.link.ancestor || return logpdf(coordinate_statdist(p, inserted_regime(state.regimes, only(present))), only(sites))
+    if !state.link.ancestor
+        inserted = inserted_regime(state.regimes, only(present))
+        site = only(sites)
+        return coalesce(site.regime, inserted) == inserted ?
+            logpdf(coordinate_statdist(p, inserted), site.coordinates, Marginalise(quadrature_rule)) : -Inf
+    end
     regime, transitions = state.regimes
-    return logpdf(coordinate_stardist(p, ts[present], regime, transitions[present]; quadrature_rule), sites)
+    destinations = [destination(regime, transition) for transition in transitions[present]]
+    all(coalesce(site.regime, dest) == dest for (site, dest) in zip(sites, destinations)) || return -Inf
+    return logpdf(coordinate_stardist(p, ts[present], regime, transitions[present]; quadrature_rule),
+                  [site.coordinates for site in sites])
 end
 
 function AlignmentHMM(tkf::TKF92, process, ts::AbstractVector)

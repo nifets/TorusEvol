@@ -24,7 +24,7 @@ end
     @test mean(rand(transdist(process, 1e-6, ancestor)) == ancestor for ancestor in ancestors) > 0.99
 end
 
-@testitem "SequenceProcess stardist logpdf matches its simulated frequencies" setup=[Common] begin
+@testitem "SequenceProcess stardist logpdf matches its simulated frequencies with observed and hidden regimes" setup=[Common] begin
     regimes = RegimeProcess(switching_regimes([0.6, 0.4], 1.0),
                             [(TorusEvol.CTMC([0.5, 0.5], [-1.0 1.0; 1.0 -1.0]),),
                              (TorusEvol.CTMC([0.8, 0.2], [-0.4 0.4; 1.6 -1.6]),)])
@@ -33,9 +33,12 @@ end
     n = 20_000
     star = stardist(process, ts)
     stars = [rand(star) for _ in 1:n]
-    counts = foldl((counts, descendants) -> (counts[descendants] = get(counts, descendants, 0) + 1; counts), stars; init=Dict{eltype(stars),Int}())
-    for (descendants, count) in first(sort(collect(counts); by=last, rev=true), 20)
-        p = exp(logpdf(star, descendants))
-        @test count / n ≈ p atol=5sqrt(p * (1 - p) / n)
+    masked(sequence) = RegimeSequence(Vector{Union{Int,Missing}}(missing, length(sequence)), sequence.coordinates)
+    frequencies(samples) = foldl((counts, sample) -> (counts[sample] = get(counts, sample, 0) + 1; counts), samples; init=Dict{eltype(samples),Int}())
+    for samples in (stars, [masked.(descendants) for descendants in stars])
+        for (descendants, count) in first(sort(collect(frequencies(samples)); by=last, rev=true), 20)
+            p = exp(logpdf(star, descendants))
+            @test count / n ≈ p atol=5sqrt(p * (1 - p) / n)
+        end
     end
 end

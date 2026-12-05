@@ -1,4 +1,4 @@
-struct RegimeState{R<:Union{Int,Missing},C<:Tuple}
+struct RegimeState{R<:Union{Integer,Missing},C<:Tuple}
     regime::R
     coordinates::C
 end
@@ -113,7 +113,7 @@ end
 
 function regime_posterior(p::RegimeProcess, coordinates::Tuple)
     stationary = statdist(p)
-    logprobs = [stationary.logweights[r] + logpdf(component, coordinates) for (r, component) in enumerate(stationary.components)]
+    logprobs = [stationary.logweights[r] + logpdf(component, coordinates, Marginalise()) for (r, component) in enumerate(stationary.components)]
     return Categorical(softmax(logprobs))
 end
 
@@ -143,6 +143,6 @@ function Distributions.logpdf(d::CoordinateStar, descendants::AbstractVector{<:T
     jumping = findall(transition -> transition isa Jump, collect(d.transitions))
     stay = sum(logpdf(stardist(process, d.ts[staying]; d.quadrature_rule), getindex.(descendants[staying], c))
                for (c, process) in enumerate(d.process.regimes[d.regime]))
-    jump = sum(logpdf(coordinate_statdist(d.process, d.transitions[k].destination), descendants[k]) for k in jumping; init=0.0)
+    jump = sum(logpdf(coordinate_statdist(d.process, d.transitions[k].destination), descendants[k], Marginalise(d.quadrature_rule)) for k in jumping; init=0.0)
     return stay + jump
 end

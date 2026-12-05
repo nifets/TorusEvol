@@ -5,8 +5,8 @@ using ProteinChains: Backboner
 import TorusEvol: sites, protein_chain
 
 function sites(chain::ProteinChain)
-    φs = [NaN; ProteinChains.phi_angles(chain)]
-    ψs = [ProteinChains.psi_angles(chain); NaN]
+    φs = Union{Missing,Float64}[missing; ProteinChains.phi_angles(chain)]
+    ψs = Union{Missing,Float64}[ProteinChains.psi_angles(chain); missing]
     calphas = get_backbone(chain)[:, 2, :]
     return [(AMINO_ACID_IDS[aa], [φ, ψ], collect(x)) for (aa, φ, ψ, x) in zip(chain.sequence, φs, ψs, eachcol(calphas))]
 end

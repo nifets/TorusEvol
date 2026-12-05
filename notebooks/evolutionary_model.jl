@@ -260,8 +260,9 @@ begin
     protein = sites("1UBQ", "A")
     protein_dt = 0.001
     initial_states = map(protein) do (aa, angles, _)
-        filled = [isnan(angle) ? -1.0 : angle for angle in angles]
-        RegimeState(mode(regime_posterior(regimes, (aa, filled))), (aa, filled))
+        regime = mode(regime_posterior(regimes, (aa, angles)))
+        filled = coalesce.(angles, last(rand(TorusEvol.coordinate_statdist(regimes, regime))))
+        RegimeState(regime, (aa, filled))
     end
 end
 

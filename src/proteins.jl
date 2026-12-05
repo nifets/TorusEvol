@@ -18,12 +18,14 @@ aminoacid(residue::BioStructures.AbstractResidue) =
 
 calpha(residue::BioStructures.AbstractResidue) = BioStructures.coords(residue["CA"])
 
+observed_angle(angle::Real) = isnan(angle) ? missing : angle
+
 function sites(chain::BioStructures.Chain)
     selector = BioStructures.standardselector
     residues = BioStructures.collectresidues(chain, selector)
     ϕs = BioStructures.phiangles(chain, selector)
     ψs = BioStructures.psiangles(chain, selector)
-    return [(aminoacid(r), [ϕ, ψ], calpha(r)) for (r, ϕ, ψ) in zip(residues, ϕs, ψs)]
+    return [(aminoacid(r), Union{Missing,Float64}[observed_angle(ϕ), observed_angle(ψ)], calpha(r)) for (r, ϕ, ψ) in zip(residues, ϕs, ψs)]
 end
 
 sites(pdbid::AbstractString, chainid::AbstractString; dir=mktempdir()) =
