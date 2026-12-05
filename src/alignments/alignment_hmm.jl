@@ -56,20 +56,31 @@ end
 
 # forward algorithm
 # column_logpdf(state index, pos)::Real
-function AlignmentPosterior(model::AlignmentHMM, column_logpdf, lengths::Tuple)
-    lP = log.(model.transitions)
-    lattice = CartesianIndices(lengths .+ 1)
-    table = fill(convert(eltype(lP), -Inf), size(lattice)..., length(model.states))
+function AlignmentPosterior!(table::AbstractArray{<:Real}, model::AlignmentHMM, column_logpdf)
+    lattice = CartesianIndices(size(table)[1:end-1])
+    table .= -Inf
     table[first(lattice), 1] = 0 # first state is Start
-    for pos in lattice, (s, state) in enumerate(model.states)
-        state isa Start && continue
-        prev = predecessor(pos, state)
-        prev in lattice || continue
-        lp_column = state isa End ? 0.0 : column_logpdf(s, Tuple(pos - first(lattice)))
-        table[pos, s] = @views logsumexp(table[prev, :] .+ lP[:, s]) + lp_column
+    offset(s) = predecessor(first(lattice), model.states[s])
+    groups = [(; states, transitions=permutedims(model.transitions[:, states]), sums=zeros(length(states)))
+              for states in (filter(s -> offset(s) == o, 2:length(model.states)) for o in unique(offset.(2:length(model.states))))]
+    scaled = zeros(length(model.states))
+    lp_column(s, pos) = model.states[s] isa End ? 0.0 : column_logpdf(s, Tuple(pos - first(lattice)))
+    for pos in lattice
+        for (; states, transitions, sums) in groups
+            prev = predecessor(pos, model.states[first(states)])
+            prev in lattice || continue
+            previous = @view table[prev, :]
+            shift = maximum(previous)
+            isfinite(shift) || continue
+            mul!(sums, transitions, scaled .= exp.(previous .- shift))
+            table[pos, states] .= log.(sums) .+ shift .+ lp_column.(states, Ref(pos))
+        end
     end
     return AlignmentPosterior(model, table, table[last(lattice), length(model.states)])
 end
+
+AlignmentPosterior(model::AlignmentHMM, column_logpdf, lengths::Tuple) =
+    AlignmentPosterior!(zeros(eltype(model.transitions), (lengths .+ 1)..., length(model.states)), model, column_logpdf)
 
 # backward algorithm
 function Base.rand(rng::AbstractRNG,
