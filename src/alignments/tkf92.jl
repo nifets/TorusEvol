@@ -58,23 +58,23 @@ struct ColumnEmission{N}
     logpdfs::Array{Float64,N}
 end
 
-function column_emission(p::RegimeProcess, star_logpdf_tables::AbstractVector{<:AbstractDict{NTuple{N,Bool},Array{Float64,N}}}, stationary, sequences, o::ObservedState{<:TKF92State{N}}) where {N}
+function column_emission(stardist_tables, statdist_tables, o::ObservedState{<:TKF92State{N}}) where {N}
     state = o.state
     present = Base.tail(column(state))
+    lengths = ntuple(d -> length(first(statdist_tables)[d]), N)
+    axis(values, d) = reshape(values, ntuple(k -> k == d ? length(values) : 1, N))
     if state.link.ancestor
         regime, transitions = state.regimes
         regimes = ntuple(d -> present[d] ? destination(regime, transitions[d]) : 0, N)
-        shared = filter(d -> present[d] && transitions[d] isa Stay, 1:N)
-        star = star_logpdf_tables[regime][ntuple(d -> d in shared, N)]
+        shared = ntuple(d -> present[d] && transitions[d] isa Stay, N)
+        star = reshape(stardist_tables[regime][shared], ntuple(d -> shared[d] ? lengths[d] : 1, N))
     else
         regimes = ntuple(d -> present[d] ? inserted_regime(state.regimes, d) : 0, N)
-        shared = Int[]
+        shared = ntuple(_ -> false, N)
         star = zeros(ntuple(_ -> 1, N))
     end
-    axis(values, d) = reshape(values, ntuple(k -> k == d ? length(values) : 1, N))
-    independent = [axis(stationary[regimes[d]][d], d) for d in findall(present) if !(d in shared)]
-    pinned = [axis([coalesce(r, regimes[d]) == regimes[d] ? 0.0 : -Inf for r in sequences[d].regimes], d) for d in findall(present)]
-    return ColumnEmission(present, reduce((table, terms) -> table .+ terms, [independent; pinned]; init=star))
+    independent = [axis(statdist_tables[regimes[d]][d], d) for d in findall(present) if !shared[d]]
+    return ColumnEmission(present, reduce((table, terms) -> table .+ terms, independent; init=star))
 end
 
 column_logpdf(e::ColumnEmission, positions) =

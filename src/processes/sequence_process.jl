@@ -72,18 +72,13 @@ end
 function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector;
                             quadrature_rule::QuadratureRule=Grid())
     p = sp.site_process
-    model = marginal(AlignmentHMM(sp.indel_model, p, ts), ntuple(d -> d + 1, length(ts)))
-    quadratures = [ntuple(c -> StarQuadrature(regime[c], ts, [[site.coordinates[c] for site in sequence] for sequence in sequences]; quadrature_rule), length(regime))
-                   for regime in p.regimes]
-    marginalise = Marginalise(quadrature_rule)
-    stationary = [[[logpdf(coordinate_statdist(p, regime), site.coordinates, marginalise) for site in sequence] for sequence in sequences]
-                  for regime in eachindex(p.regimes)]
     N = length(ts)
-    star_logpdf_tables = [Dict(shared => sum(reshape(star_logpdfs(quadrature, findall(shared)), ntuple(d -> shared[d] ? length(sequences[d]) : 1, N))
-                                for quadrature in regime_quadratures)
-                  for shared in Iterators.product(ntuple(_ -> (false, true), N)...))
-             for regime_quadratures in quadratures]
-    emissions = [column_emission(p, star_logpdf_tables, stationary, sequences, state) for state in model.states[2:end-1]]
+    model = marginal(AlignmentHMM(sp.indel_model, p, ts), ntuple(d -> d + 1, N))
+    stardist_tables = [Dict(shared => stardist_logpdfs(p, ts, sequences, regime, findall(shared); quadrature_rule)
+                               for shared in Iterators.product(ntuple(_ -> (false, true), N)...))
+                          for regime in eachindex(p.regimes)]
+    statdist_tables = [[statdist_logpdfs(p, sequence, regime; quadrature_rule) for sequence in sequences] for regime in eachindex(p.regimes)]
+    emissions = [column_emission(stardist_tables, statdist_tables, state) for state in model.states[2:end-1]]
     observed_column_logpdf(s, positions) = column_logpdf(emissions[s - 1], positions)
     return AlignmentPosterior(model, observed_column_logpdf, Tuple(length.(sequences)))
 end

@@ -120,6 +120,19 @@ end
 Base.show(io::IO, p::RegimeProcess) =
     print(io, "RegimeProcess(regimes: ", num_regimes(p), ", coords: ", num_coords(p), ", weights: ", probs(regime_statdist(p)), ")")
 
+function stardist_logpdfs(p::RegimeProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector, regime::Integer, descendants::AbstractVector{Int};
+                      quadrature_rule::QuadratureRule=Grid())
+    axis(values, k) = reshape(values, ntuple(j -> j == k ? length(values) : 1, length(descendants)))
+    star = sum(stardist_logpdfs(stardist(process, ts[descendants]; quadrature_rule), [[site.coordinates[c] for site in sequences[d]] for d in descendants])
+               for (c, process) in enumerate(p.regimes[regime]))
+    pinned = [axis([coalesce(site.regime, regime) == regime ? 0.0 : -Inf for site in sequences[d]], k) for (k, d) in enumerate(descendants)]
+    return reduce((table, terms) -> table .+ terms, pinned; init=star)
+end
+
+statdist_logpdfs(p::RegimeProcess, sequence, regime::Integer; quadrature_rule::QuadratureRule=Grid()) =
+    [coalesce(site.regime, regime) == regime ? logpdf(coordinate_statdist(p, regime), site.coordinates, Marginalise(quadrature_rule)) : -Inf
+     for site in sequence]
+
 struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:AbstractVector{<:Union{Stay,Jump}},R<:QuadratureRule} <: Distribution{StarVariate,ValueSupport}
     process::P
     ts::T
