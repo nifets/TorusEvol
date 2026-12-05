@@ -1,3 +1,21 @@
+@testitem "SequenceProcess stardist logpdf matches the per-column star with hidden regimes and missing angles" setup=[Common] begin
+    regimes = RegimeProcess(switching_regimes([0.6, 0.4], 1.0),
+                            [(substitution_process(:WAG), TorusEvol.resetting(WrappedDiffusion(-1.5, 1.0, 1.4, 1.6, 0.8, 0.8, 0.0), 0.5)),
+                             (substitution_process(:LG), TorusEvol.resetting(WrappedDiffusion(1.0, -0.5, 1.0, 1.2, 1.0, 0.7, 0.2), 0.5))])
+    process = SequenceProcess(TKF92(λ=0.5, μ=0.55, r=0.3), regimes)
+    ts = [0.3, 1.2]
+    quadrature_rule = Grid(8)
+    star = stardist(process, ts; quadrature_rule)
+    model = TorusEvol.marginal(TorusEvol.AlignmentHMM(process.indel_model, regimes, ts), (2, 3))
+    hidden(sequence) = RegimeSequence(Union{Int,Missing}[isodd(i) ? missing : r for (i, r) in enumerate(sequence.regimes)],
+                                      [(c, Union{Missing,Float64}[isodd(i) ? missing : x[1], x[2]]) for (i, (c, x)) in enumerate(sequence.coordinates)])
+    samples = first(filter(descendants -> all(length.(descendants) .>= 3), [rand(star) for _ in 1:50]), 2)
+    for descendants in samples, sequences in (descendants, hidden.(descendants))
+        per_column(s, positions) = TorusEvol.column_logpdf(regimes, ts, sequences, model.states[s], positions; quadrature_rule)
+        @test logpdf(star, sequences) ≈ AlignmentPosterior(model, per_column, Tuple(length.(sequences))).log_evidence
+    end
+end
+
 @testitem "SequenceProcess transdist preserves statdist" setup=[Common] begin
     tkf = TKF92(λ=1.0, μ=1.1, r=0.4)
     regimes = RegimeProcess(switching_regimes([0.6, 0.4], 1.0),

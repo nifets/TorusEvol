@@ -30,13 +30,19 @@ function ancestral_posterior(d::StarDistribution, descendants::AbstractVector)
     return LabelledCategorical(nodes, softmax(logps))
 end
 
-transdist_pdfs(p::AbstractProcess, t::Real, nodes::AbstractVector, observations::AbstractVector, marginalise::Marginalise) =
+transdist_logpdfs(p::AbstractProcess, t::Real, nodes::AbstractVector, observations::AbstractVector, marginalise::Marginalise) =
     (transdists = [transdist(p, t, node) for node in nodes];
-     Float64[exp(logpdf(d,y,marginalise)) for d in transdists, y in observations])
+     Float64[logpdf(d,y,marginalise) for d in transdists, y in observations])
 
-struct StarQuadrature{W<:AbstractVector{<:Real}, D<:AbstractVector{<:AbstractMatrix{<:Real}}}
+function transdist_logpdfs(p::AbstractProcess, t::Real, nodes::AbstractVector, observations::AbstractVector{<:Union{Real,AbstractVector{<:Real}}}, ::Marginalise)
+    isempty(observations) && return zeros(length(nodes), 0)
+    logpdfs = jointlogpdf!(zeros(length(observations), length(nodes)), p, t, stack(observations), stack(nodes))
+    return permutedims(logpdfs .- [logpdf(statdist(p), node) for node in nodes]')
+end
+
+struct StarQuadrature{W<:AbstractVector{<:Real}, L<:AbstractVector{<:AbstractMatrix{<:Real}}}
     ancestor_weights::W
-    transdist_pdfs::D
+    transdist_logpdfs::L
 end
 
 function StarQuadrature(p::AbstractProcess, ts::AbstractVector{<:Real}, descendants::AbstractVector{<:AbstractVector}; quadrature_rule::QuadratureRule=Grid())
@@ -45,12 +51,14 @@ function StarQuadrature(p::AbstractProcess, ts::AbstractVector{<:Real}, descenda
     ancestor_weights = [w * pdf(statdist(p), node) for (node, w) in zip(nodes, weights)]
     marginalise = Marginalise(quadrature_rule)
     return StarQuadrature(ancestor_weights,
-        [transdist_pdfs(p, t, nodes, observations, marginalise) for (t, observations) in zip(ts, descendants)])
+        [transdist_logpdfs(p, t, nodes, observations, marginalise) for (t, observations) in zip(ts, descendants)])
 end
 
-function star_pdfs(q::StarQuadrature, descendants::AbstractVector{Int})
-    densities = q.transdist_pdfs[descendants]
-    return [sum(w * prod(density[n, i] for (density, i) in zip(densities, Tuple(sites)); init=1.0)
-        for (n, w) in enumerate(q.ancestor_weights))
-        for sites in CartesianIndices(Tuple(size.(densities, 2)))]
+function star_logpdfs(q::StarQuadrature, descendants::AbstractVector{Int})
+    logpdfs = q.transdist_logpdfs[descendants]
+    scales = [[isfinite(m) ? m : 0.0 for m in vec(maximum(l; dims=1, init=-Inf))] for l in logpdfs]
+    pdfs = [exp.(l .- s') for (l, s) in zip(logpdfs, scales)]
+    return [log(sum(w * prod(pdf[n, i] for (pdf, i) in zip(pdfs, Tuple(sites)); init=1.0)
+        for (n, w) in enumerate(q.ancestor_weights))) + sum(s[i] for (s, i) in zip(scales, Tuple(sites)); init=0.0)
+        for sites in CartesianIndices(Tuple(size.(logpdfs, 2)))]
 end

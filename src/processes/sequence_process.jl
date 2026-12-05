@@ -78,7 +78,12 @@ function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, seq
     marginalise = Marginalise(quadrature_rule)
     stationary = [[[logpdf(coordinate_statdist(p, regime), site.coordinates, marginalise) for site in sequence] for sequence in sequences]
                   for regime in eachindex(p.regimes)]
-    emissions = [column_emission(p, quadratures, stationary, sequences, state) for state in model.states[2:end-1]]
+    N = length(ts)
+    star_logpdf_tables = [Dict(shared => sum(reshape(star_logpdfs(quadrature, findall(shared)), ntuple(d -> shared[d] ? length(sequences[d]) : 1, N))
+                                for quadrature in regime_quadratures)
+                  for shared in Iterators.product(ntuple(_ -> (false, true), N)...))
+             for regime_quadratures in quadratures]
+    emissions = [column_emission(p, star_logpdf_tables, stationary, sequences, state) for state in model.states[2:end-1]]
     observed_column_logpdf(s, positions) = column_logpdf(emissions[s - 1], positions)
     return AlignmentPosterior(model, observed_column_logpdf, Tuple(length.(sequences)))
 end
