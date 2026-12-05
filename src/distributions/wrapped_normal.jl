@@ -2,9 +2,12 @@
 cmod(x::Real) = rem(x,2π, RoundNearest)
 cmod(v::AbstractArray{<:Real}) = cmod.(v)
 
+product_points(ranges::AbstractVector{<:AbstractVector{T}}) where {T} =
+    foldl((points, range) -> [repeat(points, 1, length(range)); repeat(collect(range), inner=size(points, 2))'], ranges; init=Matrix{T}(undef, 0, 1))
+
 # Returns [-r,r]ᵈ ⊂ ℤᵈ
 hyper_cube(r::Integer, d::Integer) =
-    reshape(hcat(map(collect, vec(collect(Base.product(fill(-r:r, d)...))))...), d, :)
+    product_points(fill(-r:r, d))
 
 # Returns 2π[-r,r]ᵈ ⊂ 2πℤᵈ
 twoπ_hyper_cube(r::Integer, d::Integer) =
@@ -19,7 +22,7 @@ function discrete_ellipsoid(𝛷::MvNormal; tol=1e-10)
     centred_normal = MvNormal(zeros(d), Σ)
 
     radius = sqrt(quantile(Chisq(d), 1 - tol))
-    corners = hcat((collect(x) for x in Iterators.product(fill((-π, π), d)...))...)
+    corners = product_points(fill([-π, π], d))
     cell_radius = sqrt(maximum(sqmahal(centred_normal, corners)))
     expanded_radius = radius + cell_radius
 
@@ -30,8 +33,7 @@ function discrete_ellipsoid(𝛷::MvNormal; tol=1e-10)
         first_winding:last_winding
     end
 
-    windings = hcat((collect(k) for k in Iterators.product(winding_ranges...))...)
-    lattice = 2π * windings
+    lattice = 2π * product_points(winding_ranges)
     keep = sqmahal(𝛷, lattice) .<= expanded_radius^2
     return lattice[:, keep]
 end
@@ -91,8 +93,12 @@ function Distributions._rand!(rng::AbstractRNG, wn::WrappedNormal, x::AbstractVe
     return x
 end
 
-function Distributions._logpdf(wn::WrappedNormal, x::AbstractVector{<: Real})
-    return logsumexp(logpdf(wn.𝛷, cmod.(x) .+ wn.𝕃))
+function Distributions._logpdf(wn::WrappedNormal, x::AbstractVector{<:Real})
+    wrapped = cmod.(x) .- mean(wn.𝛷)
+    shifted = similar(wrapped)
+    lower = cholesky(wn.𝛷.Σ).L
+    logkernel(shift) = -sum(abs2, ldiv!(lower, shifted .= wrapped .+ shift)) / 2
+    return logsumexp(logkernel(shift) for shift in eachcol(wn.𝕃)) - (length(x) * log(2π) + logdet(wn.𝛷.Σ)) / 2
 end
 
 function Distributions._logpdf!(r::AbstractVector,
