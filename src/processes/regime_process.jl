@@ -1,5 +1,5 @@
-struct RegimeState{C<:Tuple}
-    regime::Int
+struct RegimeState{R<:Union{Int,Missing},C<:Tuple}
+    regime::R
     coordinates::C
 end
 
@@ -30,6 +30,11 @@ Base.length(d::RegimeMixture) = 1 + length(first(d.components))
 Distributions.logpdf(d::RegimeMixture, x::RegimeState) = d.logweights[x.regime] + logpdf(d.components[x.regime], x.coordinates)
 Distributions.pdf(d::RegimeMixture, x::RegimeState) = exp(logpdf(d, x))
 
+Distributions.logpdf(d::RegimeMixture, x::RegimeState, marginalise::Marginalise) =
+    d.logweights[x.regime] + logpdf(d.components[x.regime], x.coordinates, marginalise)
+Distributions.logpdf(d::RegimeMixture, x::RegimeState{Missing}, marginalise::Marginalise) =
+    logsumexp(d.logweights .+ [logpdf(component, x.coordinates, marginalise) for component in d.components])
+
 function Base.rand(rng::AbstractRNG, d::RegimeMixture)
     regime = rand(rng, Categorical(exp.(d.logweights)))
     return RegimeState(regime, rand(rng, d.components[regime]))
@@ -41,6 +46,8 @@ domain(d::RegimeMixture) = RegimeDomain(eachindex(d.components), domain(first(d.
 Distributions.logpdf(d::MixtureModel{TupleVariate}, x::Tuple) =
     logsumexp(log(prior) + logpdf(component, x) for (prior, component) in zip(probs(d), components(d)) if prior > 0)
 Distributions.pdf(d::MixtureModel{TupleVariate}, x::Tuple) = exp(logpdf(d, x))
+Distributions.logpdf(d::MixtureModel{TupleVariate}, x::Tuple, marginalise::Marginalise) =
+    logsumexp(log(prior) + logpdf(component, x, marginalise) for (prior, component) in zip(probs(d), components(d)) if prior > 0)
 domain(d::MixtureModel) = domain(first(components(d)))
 
 Base.rand(rng::AbstractRNG, d::MixtureModel{TupleVariate}) = rand(rng, component(d, rand(rng, d.prior)))

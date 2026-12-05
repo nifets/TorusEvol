@@ -212,3 +212,6 @@ function Distributions._logpdf!(r::AbstractArray{<:Real},
 end
 
 domain(d::WrappedDiffusionTransition) = domain(d.process)
+
+Distributions.logpdf(d::WrappedDiffusionTransition, x::AbstractVector{Union{Missing,T}}, marginalise::Marginalise) where {T<:Real} =
+    logsumexp([logpdf(drift, x, marginalise) for drift in d.driftdists] .+ d.logweights)

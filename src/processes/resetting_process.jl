@@ -117,3 +117,6 @@ Base.show(io::IO, n::ResettingProcessTransition) = print(io, "ResettingProcessTr
                                             "\n)")
 
 domain(d::ResettingProcessTransition) = domain(d.statdist)
+
+Distributions.logpdf(d::ResettingProcessTransition, x::AbstractVector{Union{Missing,T}}, marginalise::Marginalise) where {T<:Real} =
+    logaddexp(d.lp + logpdf(d.statdist, x, marginalise), d.lnp + logpdf(d.raw_transdist, x, marginalise))

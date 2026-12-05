@@ -46,7 +46,7 @@ end
 function transdist(sp::SequenceProcess, t, ancestor::RegimeSequence)
     model = AlignmentHMM(sp.indel_model, sp.site_process, [t])
     pinned_regimes(o, (i,)) = ancestral_regime(o.state.regimes) == ancestor.regimes[i] ? 0.0 : -Inf
-    posterior = AlignmentPosterior(marginalise(model, (1,)), pinned_regimes, (length(ancestor),))
+    posterior = AlignmentPosterior(marginal(model, (1,)), pinned_regimes, (length(ancestor),))
     return SequenceTransition(sp, t, ancestor, model, posterior)
 end
 
@@ -72,7 +72,7 @@ function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, seq
                             quadrature_rule::QuadratureRule=Grid())
     model = AlignmentHMM(sp.indel_model, sp.site_process, ts)
     observed_column_logpdf(o, positions) = column_logpdf(sp.site_process, ts, sequences, o, positions; quadrature_rule)
-    return AlignmentPosterior(marginalise(model, ntuple(d -> d+1, length(ts))), observed_column_logpdf, Tuple(length.(sequences)))
+    return AlignmentPosterior(marginal(model, ntuple(d -> d+1, length(ts))), observed_column_logpdf, Tuple(length.(sequences)))
 end
 
 Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector) =

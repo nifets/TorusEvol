@@ -19,7 +19,7 @@ function silent_split(model::AlignmentHMM, observed::NTuple{N,Int}) where {N}
     return (; A, kept, hidden, exit_probs)
 end
 
-function marginalise(model::AlignmentHMM{S}, observed::NTuple{N,Int}) where {S,N}
+function marginal(model::AlignmentHMM{S}, observed::NTuple{N,Int}) where {S,N}
     allunique(observed) && all(in(1:num_sequences(S)), observed) ||
         throw(ArgumentError("observed must be distinct sequence indices"))
     A, kept, hidden, exit_probs = silent_split(model, observed)

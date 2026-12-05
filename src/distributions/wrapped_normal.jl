@@ -120,4 +120,12 @@ Base.show(io::IO, wn::WrappedNormal) = print(io, "WrappedNormal(" *
                                           "\nΣ: " * string(wn.𝛷.Σ) *
                                           "\n)")
 
+marginal(wn::WrappedNormal, dims::AbstractVector{Int}) =
+    WrappedNormal(marginal(unwrapped(wn), dims), unique(lattice(wn)[dims, :]; dims=2))
+
+function Distributions.logpdf(wn::WrappedNormal, x::AbstractVector{Union{Missing,T}}, ::Marginalise) where {T<:Real}
+    observed = findall(!ismissing, x)
+    return isempty(observed) ? 0.0 : logpdf(marginal(wn, observed), T[x[i] for i in observed])
+end
+
 domain(d::WrappedNormal) = DomainSets.ProductDomain(ntuple(_ -> PeriodicInterval(-π, π), length(d))...)

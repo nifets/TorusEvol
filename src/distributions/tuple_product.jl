@@ -15,3 +15,6 @@ Base.rand(rng::AbstractRNG, d::TupleProduct) = map(component -> rand(rng, compon
 Base.rand(rng::AbstractRNG, d::TupleProduct, n::Int) = [rand(rng, d) for _ in 1:n]
 
 domain(d::TupleProduct) = map(domain, d.components)
+
+Distributions.logpdf(d::TupleProduct, x::Tuple, marginalise::Marginalise) =
+    sum(map((component, y) -> logpdf(component, y, marginalise), d.components, x))

@@ -34,3 +34,10 @@ drift_coefficient(A::UniformScaling, t::Real) = exp(-t * A.λ) * I
 transition_covariance(B::UniformScaling, C::ScalMat) = ScalMat(C.dim, C.value * (1-B.λ^2))
 
 domain(d::MvNormal) = GaussianDomain(d)
+
+marginal(d::MvNormal, dims::AbstractVector{Int}) = MvNormal(mean(d)[dims], cov(d)[dims, dims])
+
+function Distributions.logpdf(d::MvNormal, x::AbstractVector{Union{Missing,T}}, ::Marginalise) where {T<:Real}
+    observed = findall(!ismissing, x)
+    return isempty(observed) ? 0.0 : logpdf(marginal(d, observed), T[x[i] for i in observed])
+end
