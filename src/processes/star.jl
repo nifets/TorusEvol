@@ -26,10 +26,12 @@ function Distributions.logpdf(d::StarDistribution, descendants::AbstractVector)
     marginalise = Marginalise(d.quadrature_rule)
     isempty(descendants) && return 0.0
     length(descendants) == 1 && return logpdf(statdist(d.process), only(descendants), marginalise)
-    complete = findfirst(y -> y isa Union{Real,AbstractVector} && !any(ismissing, y), descendants)
-    if length(descendants) == 2 && !isnothing(complete)
-        ancestor = identity.(descendants[complete])
-        return logpdf(statdist(d.process), ancestor) + logpdf(transdist(d.process, sum(d.ts), ancestor), descendants[3 - complete], marginalise)
+    if length(descendants) == 2 && all(y -> y isa Union{Missing,Real,AbstractVector}, descendants)
+        ancestor, other = sort(descendants; by=y -> y isa Missing ? typemax(Int) : count(ismissing, y))
+        ancestor isa Missing && return logpdf(statdist(d.process), other, marginalise)
+        pulley(x) = logpdf(statdist(d.process), x) + logpdf(transdist(d.process, sum(d.ts), x), other, marginalise)
+        ancestor isa Real && return pulley(ancestor)
+        return marginal_logpdf(pulley, statdist(d.process), ancestor, marginalise)
     end
     return logsumexp(last(ancestral_logjoint(d, descendants)))
 end
@@ -78,15 +80,12 @@ function stardist_logpdfs(d::StarDistribution, sites::AbstractVector)
     length(sites) == 1 && return [logpdf(statdist(d.process), y, marginalise) for y in only(sites)]
     length(sites) == 2 || return stardist_logpdfs(StarQuadrature(d.process, d.ts, sites; d.quadrature_rule), collect(eachindex(sites)))
     first_sites, second_sites = sites
-    observed(y) = !any(ismissing, y)
+    observed(y) = !(y isa Missing) && !any(ismissing, y)
     rows, other_rows = findall(observed, first_sites), findall(!observed, first_sites)
-    cols, other_cols = findall(observed, second_sites), findall(!observed, second_sites)
-    pulley(ancestors, others) = [logpdf(statdist(d.process), y) for y in ancestors] .+ transdist_logpdfs(d.process, sum(d.ts), ancestors, others, marginalise)
-    complete(sites) = [identity.(y) for y in sites]
     table = zeros(length(first_sites), length(second_sites))
-    isempty(rows) || (table[rows, :] .= pulley(complete(first_sites[rows]), second_sites))
-    isempty(other_rows) || isempty(cols) || (table[other_rows, cols] .= permutedims(pulley(complete(second_sites[cols]), first_sites[other_rows])))
-    isempty(other_rows) || isempty(other_cols) ||
-        (table[other_rows, other_cols] .= stardist_logpdfs(StarQuadrature(d.process, d.ts, [first_sites[other_rows], second_sites[other_cols]]; d.quadrature_rule), [1, 2]))
+    ancestors = [identity.(y) for y in first_sites[rows]]
+    isempty(rows) || (table[rows, :] .= [logpdf(statdist(d.process), y) for y in ancestors] .+
+        transdist_logpdfs(d.process, sum(d.ts), ancestors, second_sites, marginalise))
+    table[other_rows, :] .= [logpdf(d, [a, b]) for a in first_sites[other_rows], b in second_sites]
     return table
 end

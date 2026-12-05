@@ -11,11 +11,15 @@ domain(gaussian::GaussianDomain, dims::AbstractVector{Int}) = GaussianDomain(mar
 Distributions.logpdf(d::Distribution, x, ::Marginalise) = logpdf(d, x)
 Distributions.logpdf(d::Distribution, ::Missing, ::Marginalise) = 0.0
 
-function Distributions.logpdf(d::MultivariateDistribution, x::AbstractVector{Union{Missing,T}}, marginalise::Marginalise) where {T<:Real}
+function marginal_logpdf(logdensity, d::Distribution, x::AbstractVector, marginalise::Marginalise)
     observed, hidden = findall(!ismissing, x), findall(ismissing, x)
-    isempty(observed) && return 0.0
-    isempty(hidden) && return logpdf(d, T.(x))
+    isempty(hidden) && return logdensity(identity.(x))
     nodes, weights = quadrature(marginalise.quadrature_rule, domain(d, hidden))
-    completed(values) = (y = zeros(T, length(x)); y[observed] .= x[observed]; y[hidden] .= values; y)
-    return logsumexp(log(weight) + logpdf(d, completed(node)) for (node, weight) in zip(eachpoint(nodes), weights))
+    completed(values) = (y = zeros(nonmissingtype(eltype(x)), length(x)); y[observed] .= x[observed]; y[hidden] .= values; y)
+    return logsumexp(log(weight) + logdensity(completed(node)) for (node, weight) in zip(eachpoint(nodes), weights))
+end
+
+function Distributions.logpdf(d::MultivariateDistribution, x::AbstractVector{Union{Missing,T}}, marginalise::Marginalise) where {T<:Real}
+    all(ismissing, x) && return 0.0
+    return marginal_logpdf(y -> logpdf(d, y), d, x, marginalise)
 end
