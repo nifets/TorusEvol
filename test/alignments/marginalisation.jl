@@ -20,13 +20,13 @@ end
     observed = (2, 3)
     marginal = marginalise(model, observed)
     n = 20_000
-    paths = map(1:n) do _
+    draws = map(1:n) do _
         observed_path = rand(marginal)
         d = PathConditional(model, observed, observed_path)
-        path = rand(d)
-        @test logpdf(marginal, observed_path) + logpdf(d, path) ≈ logpdf(model, path)
-        path
+        (observed_path, d, rand(d))
     end
+    @test all(logpdf(marginal, observed_path) + logpdf(d, path) ≈ logpdf(model, path) for (observed_path, d, path) in draws)
+    paths = last.(draws)
     counts = foldl((counts, path) -> (counts[path] = get(counts, path, 0) + 1; counts), paths; init=Dict{eltype(paths),Int}())
     for (path, count) in first(sort(collect(counts); by=last, rev=true), 20)
         p = exp(logpdf(model, path))
