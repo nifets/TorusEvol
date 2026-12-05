@@ -7,6 +7,7 @@
     batchlogpdf(d::UnivariateDistribution, points) = logpdf.(d, points)
     batchlogpdf(d::MultivariateDistribution, points) = logpdf(d, points)
     batchlogpdf(d::Distribution{TorusEvol.TupleVariate}, points) = logpdf.(Ref(d), points)
+    batchlogpdf(d::Distribution{TorusEvol.RegimeVariate}, points) = logpdf.(Ref(d), points)
 
     function test_normalised(d; rule=Grid(), atol=1e-6)
         @test integrate(x -> pdf(d, x), domain(d), rule) ≈ 1 atol=atol

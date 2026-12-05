@@ -39,7 +39,7 @@ include("plotting.jl")
 export
     WrappedNormal, WrappedDiffusion, ResettingProcess, substitution_process,
     statdist, transdist, transdist!, jointlogpdf!, drift, Trajectory, trajectory, advance,
-    TupleProduct, RegimeProcess, ProductProcess, frozen_regimes, switching_regimes, regime_posterior,
+    TupleProduct, RegimeProcess, RegimeState, ProductProcess, frozen_regimes, switching_regimes, regime_posterior,
     domain, Grid, Adaptive, quadrature, integrate,
     AMINO_ACIDS, AMINO_ACID_IDS, CHEMICAL_CLASSES, CHEMICAL_ORDER, three_letter, chemical_class, sites, protein_chain,
     substitutionplot, substitutionplot!, regimespans, regimespans!, transitionplot, transitionplot!,

@@ -1,6 +1,6 @@
 struct SequenceVariate <: VariateForm end
 
-struct RegimeSequence{C<:AbstractVector} <: AbstractVector{NamedTuple{(:regime, :coordinates)}}
+struct RegimeSequence{C<:AbstractVector} <: AbstractVector{RegimeState}
     regimes::Vector{Int}
     coordinates::C
     function RegimeSequence(regimes::AbstractVector{<:Integer}, coordinates::C) where {C<:AbstractVector}
@@ -8,11 +8,11 @@ struct RegimeSequence{C<:AbstractVector} <: AbstractVector{NamedTuple{(:regime, 
         new{C}(collect(Int, regimes), coordinates)
     end
 end
-RegimeSequence(sites::AbstractVector{<:NamedTuple{(:regime, :coordinates)}}) =
+RegimeSequence(sites::AbstractVector{<:RegimeState}) =
     RegimeSequence(Int[site.regime for site in sites], [site.coordinates for site in sites])
 
 Base.size(s::RegimeSequence) = size(s.regimes)
-Base.getindex(s::RegimeSequence, i::Int) = (; regime=s.regimes[i], coordinates=s.coordinates[i])
+Base.getindex(s::RegimeSequence, i::Int) = RegimeState(s.regimes[i], s.coordinates[i])
 Base.getindex(s::RegimeSequence, indices::AbstractVector{<:Integer}) =
     RegimeSequence(s.regimes[indices], s.coordinates[indices])
 
@@ -53,11 +53,11 @@ end
 function descendant_site(rng::AbstractRNG, p::RegimeProcess, t, state::TKF92State, ancestor, i)
     if !first(column(state))
         regime = inserted_regime(state.regimes, 1)
-        return (; regime, coordinates=stationary_coordinates(rng, p, regime))
+        return RegimeState(regime, stationary_coordinates(rng, p, regime))
     end
     (; regime, coordinates) = ancestor[i]
     transition = branch_transition(state.regimes, 1)
-    return (; regime=destination(regime, transition), coordinates=rand(rng, coordinate_transdist(p, t, coordinates, regime, transition)))
+    return RegimeState(destination(regime, transition), rand(rng, coordinate_transdist(p, t, coordinates, regime, transition)))
 end
 
 function Base.rand(rng::AbstractRNG, d::SequenceTransition)
@@ -77,14 +77,6 @@ end
 
 Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector) =
     AlignmentPosterior(d.process, d.ts, descendants; d.quadrature_rule).log_evidence
-
-function Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess})
-    ancestor = rand(rng, statdist(d.process))
-    return [rand(rng, transdist(d.process, t, ancestor)).coordinates for t in d.ts]
-end
-
-Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector) =
-    AlignmentPosterior(d.process, d.ts, descendants).log_evidence
 
 function Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess})
     ancestor = rand(rng, statdist(d.process))

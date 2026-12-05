@@ -110,6 +110,7 @@ end
 end
 
 default_coordinates(space::Tuple) = (index = findfirst(isperiodic, space); state -> state[index])
+default_coordinates(space::TorusEvol.RegimeDomain) = (index = findfirst(isperiodic, space.coordinates); state -> state.coordinates[index])
 default_coordinates(_) = identity
 
 position_function(path, coordinates) = resolve(coordinates, default_coordinates(domain(path.process)))
@@ -168,8 +169,10 @@ function Makie.plot!(plot::RegimePlot)
     return plot
 end
 
-default_aminoacid(path::Trajectory) = first(path.states) isa Integer ? identity :
-    (index = findfirst(space -> space isa AbstractVector, Base.tail(domain(path.process))) + 1; state -> state[index])
+default_aminoacid(path::Trajectory) = default_aminoacid(domain(path.process))
+default_aminoacid(::AbstractVector) = identity
+default_aminoacid(space::TorusEvol.RegimeDomain) =
+    (index = findfirst(component -> component isa AbstractVector, space.coordinates); state -> state.coordinates[index])
 
 @recipe SubstitutionPlot (path,) begin
     coordinate = Makie.automatic
@@ -208,7 +211,7 @@ end
 
 function Makie.plot!(plot::RegimeSpans)
     spans = lift(plot.path, plot.colours, plot.alpha) do path, colours, alpha
-        labels = first.(path.states)
+        labels = [state.regime for state in path.states]
         palette = resolve(colours, Makie.wong_colors())
         starts = [1; findall(!iszero, diff(labels)) .+ 1]
         return (; lows=path.ts[starts], highs=[path.ts[starts[2:end]]; last(path.ts)],

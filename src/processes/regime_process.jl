@@ -1,20 +1,42 @@
-struct RegimeMixture{W<:AbstractVector{<:Real},D<:AbstractVector} <: Distribution{TupleVariate,ValueSupport}
+struct RegimeState{C<:Tuple}
+    regime::Int
+    coordinates::C
+end
+
+struct RegimeVariate <: VariateForm end
+
+struct RegimeDomain{C<:Tuple}
+    regimes::Base.OneTo{Int}
+    coordinates::C
+end
+
+function quadrature(rule::Grid, d::RegimeDomain)
+    nodes, weights = quadrature(rule, d.coordinates)
+    return [RegimeState(regime, x) for regime in d.regimes for x in eachpoint(nodes)], repeat(weights, length(d.regimes))
+end
+
+integrate(f, d::RegimeDomain, rule::Grid) =
+    sum(f(x) * weight for (x, weight) in zip(quadrature(rule, d)...))
+integrate(f, d::RegimeDomain, rule::Adaptive) =
+    sum(integrate(x -> f(RegimeState(regime, x)), d.coordinates, rule) for regime in d.regimes)
+
+struct RegimeMixture{W<:AbstractVector{<:Real},D<:AbstractVector} <: Distribution{RegimeVariate,ValueSupport}
     logweights::W
     components::D
 end
 
 Base.length(d::RegimeMixture) = 1 + length(first(d.components))
 
-Distributions.logpdf(d::RegimeMixture, x::Tuple) = d.logweights[first(x)] + logpdf(d.components[first(x)], Base.tail(x))
-Distributions.pdf(d::RegimeMixture, x::Tuple) = exp(logpdf(d, x))
+Distributions.logpdf(d::RegimeMixture, x::RegimeState) = d.logweights[x.regime] + logpdf(d.components[x.regime], x.coordinates)
+Distributions.pdf(d::RegimeMixture, x::RegimeState) = exp(logpdf(d, x))
 
 function Base.rand(rng::AbstractRNG, d::RegimeMixture)
     regime = rand(rng, Categorical(exp.(d.logweights)))
-    return (regime, rand(rng, d.components[regime])...)
+    return RegimeState(regime, rand(rng, d.components[regime]))
 end
 Base.rand(rng::AbstractRNG, d::RegimeMixture, n::Int) = [rand(rng, d) for _ in 1:n]
 
-domain(d::RegimeMixture) = (eachindex(d.components), domain(first(d.components))...)
+domain(d::RegimeMixture) = RegimeDomain(eachindex(d.components), domain(first(d.components)))
 
 Distributions.logpdf(d::MixtureModel{TupleVariate}, x::Tuple) =
     logsumexp(log(prior) + logpdf(component, x) for (prior, component) in zip(probs(d), components(d)) if prior > 0)
@@ -71,8 +93,8 @@ end
 statdist(p::RegimeProcess) =
     RegimeMixture(log.(probs(regime_statdist(p))), [coordinate_statdist(regime) for regime in p.regimes])
 
-function transdist(p::RegimeProcess, t, x::Tuple)
-    regime, coordinates = first(x), Base.tail(x)
+function transdist(p::RegimeProcess, t, x::RegimeState)
+    (; regime, coordinates) = x
     destinations = probs(transdist(p.regime_chain, t, regime))
     staying = holding_probability(p.regime_chain, t, regime)
     components = Distribution{TupleVariate,ValueSupport}[coordinate_statdist(other) for other in p.regimes]

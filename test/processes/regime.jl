@@ -1,17 +1,17 @@
 @testsnippet Regimes begin
     helix = (substitution_process(:WAG), WrappedDiffusion(-1.0, -0.8, 1.0, 1.0, 1.0, 1.0, 0.5))
     sheet = (substitution_process(:WAG; r=2.0), WrappedDiffusion(-2.0, 2.2, 1.0, 3.0, 1.0, 2.0, 0.5))
-    site_statistics = [[x -> x[1] == regime for regime in 1:2];
-                       [x -> x[2] == state for state in (1, 8, 14)];
-                       [x -> cos(x[3][1]), x -> sin(x[3][2]), x -> cos(x[3][1] - x[3][2])]]
+    site_statistics = [[x -> x.regime == regime for regime in 1:2];
+                       [x -> x.coordinates[1] == state for state in (1, 8, 14)];
+                       [x -> cos(x.coordinates[2][1]), x -> sin(x.coordinates[2][2]), x -> cos(x.coordinates[2][1] - x.coordinates[2][2])]]
 end
 
 @testitem "product process" setup=[Common, Regimes] begin
     product = ProductProcess(helix...)
     x = rand(statdist(product))
-    @test logpdf(statdist(product), x) ≈ logpdf(statdist(helix[1]), x[2]) + logpdf(statdist(helix[2]), x[3])
+    @test logpdf(statdist(product), x) ≈ logpdf(statdist(helix[1]), x.coordinates[1]) + logpdf(statdist(helix[2]), x.coordinates[2])
     @test logpdf(transdist(product, 0.5, x), x) ≈
-          logpdf(transdist(helix[1], 0.5, x[2]), x[2]) + logpdf(transdist(helix[2], 0.5, x[3]), x[3])
+          logpdf(transdist(helix[1], 0.5, x.coordinates[1]), x.coordinates[1]) + logpdf(transdist(helix[2], 0.5, x.coordinates[2]), x.coordinates[2])
 end
 
 @testitem "frozen regimes properties" setup=[Common, Properties, Regimes] tags=[:property, :slow] begin
@@ -38,11 +38,11 @@ end
     process = RegimeProcess(switching_regimes([0.3, 0.7], 0.7), [helix, sheet])
     t = 0.5
     x, y = rand(statdist(process)), rand(statdist(process))
-    regime, coordinates = first(x), Base.tail(x)
+    (; regime, coordinates) = x
     transitions = TorusEvol.regime_transdist(process, t, regime)
     @test sum(probs(transitions)) ≈ 1
     recomposed = sum(pdf(transitions, transition) *
-                     pdf(TorusEvol.coordinate_transdist(process, t, coordinates, regime, transition), Base.tail(y))
-                     for transition in support(transitions) if TorusEvol.destination(regime, transition) == first(y))
+                     pdf(TorusEvol.coordinate_transdist(process, t, coordinates, regime, transition), y.coordinates)
+                     for transition in support(transitions) if TorusEvol.destination(regime, transition) == y.regime)
     @test recomposed ≈ pdf(transdist(process, t, x), y)
 end

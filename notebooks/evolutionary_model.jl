@@ -112,7 +112,7 @@ begin
 end
 
 # ╔═╡ fb537475-6dc5-4887-9b97-5ae48ad23877
-regime_labels = @lift first.($regime_live.states)
+regime_labels = @lift [state.regime for state in $regime_live.states]
 
 # ╔═╡ 5bbae58b-c08f-448f-bc0d-8280860c0d17
 let
@@ -190,7 +190,8 @@ let
     regime_mean(regime) = TorusEvol.unwrapped(statdist(regimes.regimes[regime][2])).μ
 
     frame = lift(regime_live) do path
-        regime, aa, (φ, ψ) = last(path.states)
+        (; regime, coordinates) = last(path.states)
+        aa, (φ, ψ) = coordinates
         context_φ, context_ψ = regime_mean(regime)
         aminoacids = [k == middle ? aa : neighbour for k in 1:chain_length]
         φs = [k == middle ? φ : context_φ for k in 1:chain_length]
@@ -260,7 +261,7 @@ begin
     protein_dt = 0.001
     initial_states = map(protein) do (aa, angles, _)
         filled = [isnan(angle) ? -1.0 : angle for angle in angles]
-        (mode(regime_posterior(regimes, (aa, filled))), aa, filled)
+        RegimeState(mode(regime_posterior(regimes, (aa, filled))), (aa, filled))
     end
 end
 
@@ -301,14 +302,14 @@ end
 
 # ╔═╡ 100b9e4c-efbb-4fe7-a819-a59d0f28f64c
 let
-    rebuild(states) = get_backbone(protein_chain(getindex.(states, 2), [s[3][1] for s in states], [s[3][2] for s in states]))
+    rebuild(states) = get_backbone(protein_chain([s.coordinates[1] for s in states], [s.coordinates[2][1] for s in states], [s.coordinates[2][2] for s in states]))
     reference = rebuild(initial_states)[:, 2, :]
 
     frame = lift(protein_live) do states
         backbone = rebuild(states)
         align = kabsch(backbone[:, 2, :], reference)
         aligned = reshape(reduce(hcat, align.(eachcol(reshape(backbone, 3, :)))), size(backbone))
-        colours = [Makie.to_color(regime_colours[first(state)]) for state in states]
+        colours = [Makie.to_color(regime_colours[state.regime]) for state in states]
         surface, vertex_colours = ribbon_mesh(aligned, colours)
         return (; surface, vertex_colours)
     end
@@ -344,7 +345,7 @@ indels = SequenceProcess(TKF92(λ=0.1, μ=0.102, r=0.4), regimes)
 
 # ╔═╡ 3fdb6b48-9d70-4b32-a1ac-504bac459475
 begin
-    indel_live = Observable(RegimeSequence(first.(initial_states), Base.tail.(initial_states)))
+    indel_live = Observable(RegimeSequence(initial_states))
     indel_time = Observable(0.0)
     indel_lengths = Observable(Point2f[(0, length(initial_states))])
 end
