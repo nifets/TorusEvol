@@ -41,3 +41,23 @@ function Distributions.logpdf(d::MvNormal, x::AbstractVector{Union{Missing,T}}, 
     observed = findall(!ismissing, x)
     return isempty(observed) ? 0.0 : logpdf(marginal(d, observed), T[x[i] for i in observed])
 end
+
+function Distributions.logpdf(d::StarDistribution{<:IsotropicOU}, descendants::AbstractVector)
+    p = d.process
+    decays = exp.(-p.A.λ .* d.ts)
+    var = p.statcov.value
+    cov = var .* (decays * decays')
+    cov[diagind(cov)] .= var
+    joint = MvNormal(PDMat(Symmetric(cov)))
+    return sum(logpdf(joint, getindex.(descendants, i) .- p.μ[i]) for i in eachindex(p.μ))
+end
+
+function ancestral_posterior(d::StarDistribution{<:IsotropicOU}, descendants::AbstractVector)
+    p = d.process
+    decays = exp.(-p.A.λ .* d.ts)
+    var = p.statcov.value
+    precisions = decays .^ 2 ./ (var .* (1 .- decays .^ 2))
+    precision = 1 / var + sum(precisions)
+    shift = sum(λ / b .* (y .- p.μ) for (λ, b, y) in zip(precisions, decays, descendants))
+    return MvNormal(p.μ .+ shift ./ precision, ScalMat(length(p), 1 / precision))
+end

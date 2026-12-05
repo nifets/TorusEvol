@@ -119,3 +119,30 @@ end
 
 Base.show(io::IO, p::RegimeProcess) =
     print(io, "RegimeProcess(regimes: ", num_regimes(p), ", coords: ", num_coords(p), ", weights: ", probs(regime_statdist(p)), ")")
+
+struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:Tuple,R<:QuadratureRule} <: Distribution{StarVariate,ValueSupport}
+    process::P
+    ts::T
+    regime::Int
+    transitions::S
+    quadrature_rule::R
+end
+
+coordinate_stardist(p::RegimeProcess, ts::AbstractVector{<:Real}, regime::Integer, transitions::Tuple;
+                    quadrature_rule::QuadratureRule=Grid()) =
+    CoordinateStar(p, ts, regime, transitions, quadrature_rule)
+
+function Base.rand(rng::AbstractRNG, d::CoordinateStar)
+    ancestor = rand(rng, coordinate_statdist(d.process, d.regime))
+    return [rand(rng, coordinate_transdist(d.process, t, ancestor, d.regime, transition))
+            for (t, transition) in zip(d.ts, d.transitions)]
+end
+
+function Distributions.logpdf(d::CoordinateStar, descendants::AbstractVector{<:Tuple})
+    staying = findall(transition -> transition isa Stay, collect(d.transitions))
+    jumping = findall(transition -> transition isa Jump, collect(d.transitions))
+    stay = sum(logpdf(stardist(process, d.ts[staying]; d.quadrature_rule), getindex.(descendants[staying], c))
+               for (c, process) in enumerate(d.process.regimes[d.regime]))
+    jump = sum(logpdf(coordinate_statdist(d.process, d.transitions[k].destination), descendants[k]) for k in jumping; init=0.0)
+    return stay + jump
+end
