@@ -49,15 +49,17 @@ function ancestral_posterior(d::StarDistribution{<:IsotropicOU}, descendants::Ab
     return MvNormal(p.μ .+ shift ./ precision, ScalMat(length(p), 1 / precision))
 end
 
-struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:Tuple} <: Distribution{StarVariate,ValueSupport}
+struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:Tuple,R<:QuadratureRule} <: Distribution{StarVariate,ValueSupport}
     process::P
     ts::T
     regime::Int
     transitions::S
+    quadrature_rule::R
 end
 
-coordinate_stardist(p::RegimeProcess, ts::AbstractVector{<:Real}, regime::Integer, transitions::Tuple) =
-    CoordinateStar(p, ts, regime, transitions)
+coordinate_stardist(p::RegimeProcess, ts::AbstractVector{<:Real}, regime::Integer, transitions::Tuple;
+                    quadrature_rule::QuadratureRule=Grid()) =
+    CoordinateStar(p, ts, regime, transitions, quadrature_rule)
 
 function Base.rand(rng::AbstractRNG, d::CoordinateStar)
     ancestor = rand(rng, coordinate_statdist(d.process, d.regime))
@@ -68,7 +70,7 @@ end
 function Distributions.logpdf(d::CoordinateStar, descendants::AbstractVector{<:Tuple})
     staying = findall(transition -> transition isa Stay, collect(d.transitions))
     jumping = findall(transition -> transition isa Jump, collect(d.transitions))
-    stay = sum(logpdf(stardist(process, d.ts[staying]), getindex.(descendants[staying], c))
+    stay = sum(logpdf(stardist(process, d.ts[staying]; d.quadrature_rule), getindex.(descendants[staying], c))
                for (c, process) in enumerate(d.process.regimes[d.regime]))
     jump = sum(logpdf(coordinate_statdist(d.process, d.transitions[k].destination), descendants[k]) for k in jumping; init=0.0)
     return stay + jump

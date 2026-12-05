@@ -68,8 +68,25 @@ function Base.rand(rng::AbstractRNG, d::SequenceTransition)
     return RegimeSequence(Int[site.regime for site in sites], [site.coordinates for site in sites])
 end
 
-function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector)
+function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector;
+                            quadrature_rule::QuadratureRule=Grid())
     model = AlignmentHMM(sp.indel_model, sp.site_process, ts)
-    observed_column_logpdf(o, positions) = column_logpdf(sp.site_process, ts, sequences, o, positions)
+    observed_column_logpdf(o, positions) = column_logpdf(sp.site_process, ts, sequences, o, positions; quadrature_rule)
     return AlignmentPosterior(marginalise(model, ntuple(d -> d+1, length(ts))), observed_column_logpdf, Tuple(length.(sequences)))
+end
+
+Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector) =
+    AlignmentPosterior(d.process, d.ts, descendants; d.quadrature_rule).log_evidence
+
+function Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess})
+    ancestor = rand(rng, statdist(d.process))
+    return [rand(rng, transdist(d.process, t, ancestor)).coordinates for t in d.ts]
+end
+
+Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector) =
+    AlignmentPosterior(d.process, d.ts, descendants).log_evidence
+
+function Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess})
+    ancestor = rand(rng, statdist(d.process))
+    return [rand(rng, transdist(d.process, t, ancestor)).coordinates for t in d.ts]
 end
