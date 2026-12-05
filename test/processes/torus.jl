@@ -22,6 +22,23 @@ end
     @test_throws ArgumentError WrappedDiffusion(0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0)
 end
 
+@testitem "WrappedDiffusion transition density near the ±π boundary matches a sum over windings" setup=[Common] begin
+    process = WrappedDiffusion(-1.5, 1.0, 1.4, 1.6, 0.8, 0.8, 0.0)
+    windings = [2π .* [a, b] for a in -6:6, b in -6:6]
+    function winding_sum(t, x₀, y)
+        B = TorusEvol.drift_coefficient(process, t)
+        Γ = Matrix(TorusEvol.transition_covariance(process, t))
+        stationary = TorusEvol.unwrapped(statdist(process))
+        weights = [pdf(stationary, x₀ .+ k) for k in windings]
+        return log(sum(weight * sum(pdf(MvNormal(mean(process) .+ B * (x₀ .+ k .- mean(process)), Γ), y .+ j) for j in windings)
+                       for (weight, k) in zip(weights ./ sum(weights), windings)))
+    end
+    x₀ = [3.0, -3.0]
+    ys = [[a, b] for a in (-3.1, -2.8, 2.9, 3.1) for b in (-3.1, 2.9, 3.1)]
+    expected = [winding_sum(t, x₀, y) for t in (0.05, 0.4), y in ys]
+    @test [logpdf(transdist(process, t, x₀), y) for t in (0.05, 0.4), y in ys] ≈ expected rtol=1e-9
+end
+
 @testitem "ResettingProcess properties" setup=[Common, Properties, TorusHelpers] tags=[:property] begin
     process = TorusEvol.resetting(WrappedDiffusion(0.5, -1.0, 1.0, 3.0, 1.0, 2.0, 0.5), 0.7)
     test_process(process; statistics=torus_statistics(process), semigroup_rtol=0.15)

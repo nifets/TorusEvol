@@ -17,7 +17,6 @@ function discrete_ellipsoid(𝛷::MvNormal; tol=1e-10)
     0 < tol < 1 || throw(ArgumentError("tol must lie between 0 and 1"))
 
     d = length(𝛷)
-    μ = mean(𝛷)
     Σ = Matrix(cov(𝛷))
     centred_normal = MvNormal(zeros(d), Σ)
 
@@ -28,13 +27,11 @@ function discrete_ellipsoid(𝛷::MvNormal; tol=1e-10)
 
     winding_ranges = map(1:d) do i
         extent = expanded_radius * sqrt(Σ[i, i])
-        first_winding = ceil(Int, (μ[i] - extent) / (2π))
-        last_winding = floor(Int, (μ[i] + extent) / (2π))
-        first_winding:last_winding
+        ceil(Int, -extent / (2π)):floor(Int, extent / (2π))
     end
 
     lattice = 2π * product_points(winding_ranges)
-    keep = sqmahal(𝛷, lattice) .<= expanded_radius^2
+    keep = sqmahal(centred_normal, lattice) .<= expanded_radius^2
     return lattice[:, keep]
 end
 
@@ -94,7 +91,7 @@ function Distributions._rand!(rng::AbstractRNG, wn::WrappedNormal, x::AbstractVe
 end
 
 function Distributions._logpdf(wn::WrappedNormal, x::AbstractVector{<:Real})
-    wrapped = cmod.(x) .- mean(wn.𝛷)
+    wrapped = cmod.(x .- mean(wn.𝛷))
     shifted = similar(wrapped)
     lower = cholesky(wn.𝛷.Σ).L
     logkernel(shift) = -sum(abs2, ldiv!(lower, shifted .= wrapped .+ shift)) / 2
@@ -105,7 +102,8 @@ function Distributions._logpdf!(r::AbstractVector,
                                 wn::WrappedNormal,
                                 X::AbstractMatrix)
     size(X, 1) == length(wn) || throw(DimensionMismatch("expected $(length(wn))"))
-    wrapped_X = cmod.(X)
+    μ = mean(wn.𝛷)
+    wrapped_X = cmod.(X .- μ) .+ μ
     shifted_X = similar(wrapped_X)
     shifted_logp = similar(r)
 

@@ -116,9 +116,9 @@ end
 
 function drift(p::WrappedDiffusion, x::AbstractVector{<:Real})
     wn = statdist(p)
-    windings = eachcol(lattice(wn))
-    weights = softmax([logpdf(unwrapped(wn), cmod(x) .+ k) for k in windings])
-    return p.A * sum(w .* (p.μ .- k .- cmod(x)) for (w, k) in zip(weights, windings))
+    offsets = [cmod.(x .- p.μ) .+ k for k in eachcol(lattice(wn))]
+    weights = softmax([logpdf(unwrapped(wn), p.μ .+ offset) for offset in offsets])
+    return -p.A * sum(w .* offset for (w, offset) in zip(weights, offsets))
 end
 
 # Γₜ - accumulated covariance through time
@@ -133,46 +133,29 @@ function transition_covariance(B, C)
     PDMat(Symmetric(Cmat - B*Cmat*transpose(B)))
 end
 
+function WrappedDiffusionTransition(𝚯::WrappedDiffusion, t::Real, x₀::AbstractVector{<:Real}, B, Γₜ, transition_lattice)
+    wn = statdist(𝚯)
+    offsets = cmod.(x₀ .- mean(𝚯)) .+ lattice(wn)
+    driftdists = WrappedNormal.(eachcol(cmod(mean(𝚯) .+ B * offsets)), Ref(Γₜ), Ref(transition_lattice))
+    logweights = logpdf(unwrapped(wn), mean(𝚯) .+ offsets)
+    return WrappedDiffusionTransition(𝚯, t, x₀, driftdists, logweights .- logsumexp(logweights))
+end
+
 function WrappedDiffusionTransition(𝚯::WrappedDiffusion, t::Real, x₀::AbstractVector{<:Real})
     length(x₀) == length(𝚯) || throw(DimensionMismatch("x₀ has the wrong dimension"))
     t > zero(t) || throw(ArgumentError("t must be positive"))
     B = drift_coefficient(𝚯, t)
     Γₜ = transition_covariance(B, 𝚯.statcov)
-
-    wn = statdist(𝚯)
-    shifted_lattice = x₀ .+ lattice(wn)
-    μᴹₜ = cmod(mean(𝚯) .+ B * (shifted_lattice .- mean(𝚯)))
-
-    transition_lattice = lattice(WrappedNormal(zeros(length(𝚯)), Γₜ))
-    driftdists = WrappedNormal.(eachcol(μᴹₜ), Ref(Γₜ), Ref(transition_lattice))
-
-    logweights = logpdf(unwrapped(wn), shifted_lattice) .- logpdf(wn, x₀)
-    logweights .-= logsumexp(logweights)
-
-    return WrappedDiffusionTransition(𝚯, t, x₀, driftdists, logweights)
+    return WrappedDiffusionTransition(𝚯, t, x₀, B, Γₜ, lattice(WrappedNormal(zeros(length(𝚯)), Γₜ)))
 end
 
-# Optimized for several transition starting points
-function transdist!(r::AbstractVector, 𝚯::WrappedDiffusion,
-                    t::Real, X₀::AbstractVecOrMat{<:Real})
+function transdist!(r::AbstractVector, 𝚯::WrappedDiffusion, t::Real, X₀::AbstractVecOrMat{<:Real})
     size(X₀, 1) == length(𝚯) || throw(DimensionMismatch("X₀ has the wrong dimension"))
     t > zero(t) || throw(ArgumentError("t must be positive"))
-
     B = drift_coefficient(𝚯, t)
     Γₜ = transition_covariance(B, 𝚯.statcov)
-    wn = statdist(𝚯)
     transition_lattice = lattice(WrappedNormal(zeros(length(𝚯)), Γₜ))
-
-    for i in axes(X₀, 2)
-        @views x₀ = X₀[:, i]
-        shifted_lattice = x₀ .+ lattice(wn)
-        μᴹₜ = cmod(mean(𝚯) .+ B * (shifted_lattice .- mean(𝚯)))
-        driftdists = WrappedNormal.(eachcol(μᴹₜ), Ref(Γₜ), Ref(transition_lattice))
-        logweights = logpdf(unwrapped(wn), shifted_lattice) .- logpdf(wn, x₀)
-        logweights .-= logsumexp(logweights)
-
-        r[i] = WrappedDiffusionTransition(𝚯, t, x₀, driftdists, logweights)
-    end
+    r .= [WrappedDiffusionTransition(𝚯, t, x₀, B, Γₜ, transition_lattice) for x₀ in eachcol(X₀)]
     return r
 end
 

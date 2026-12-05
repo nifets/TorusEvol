@@ -22,8 +22,9 @@
     end
 
     function accurate_logpdf(wn::WrappedNormal, X::AbstractMatrix{<:Real})
-        d = size(X, 1); n = size(X, 2); m = size(wn.𝕃, 2)
-        a = reshape(X, d, n, :) .+ reshape(wn.𝕃, d, :, m)
+        windings = TorusEvol.twoπ_hyper_cube(6, size(X, 1))
+        d = size(X, 1); n = size(X, 2); m = size(windings, 2)
+        a = reshape(TorusEvol.cmod.(X), d, n, :) .+ reshape(windings, d, :, m)
         lps = reshape(logpdf(wn.𝛷, reshape(a, d, :)), n, m)
         vec(logsumexp(lps; dims=2))
     end
