@@ -48,3 +48,28 @@ function ancestral_posterior(d::StarDistribution{<:IsotropicOU}, descendants::Ab
     shift = sum(λ / b .* (y .- p.μ) for (λ, b, y) in zip(precisions, decays, descendants))
     return MvNormal(p.μ .+ shift ./ precision, ScalMat(length(p), 1 / precision))
 end
+
+struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:Tuple} <: Distribution{StarVariate,ValueSupport}
+    process::P
+    ts::T
+    regime::Int
+    transitions::S
+end
+
+coordinate_stardist(p::RegimeProcess, ts::AbstractVector{<:Real}, regime::Integer, transitions::Tuple) =
+    CoordinateStar(p, ts, regime, transitions)
+
+function Base.rand(rng::AbstractRNG, d::CoordinateStar)
+    ancestor = rand(rng, coordinate_statdist(d.process, d.regime))
+    return [rand(rng, coordinate_transdist(d.process, t, ancestor, d.regime, transition))
+            for (t, transition) in zip(d.ts, d.transitions)]
+end
+
+function Distributions.logpdf(d::CoordinateStar, descendants::AbstractVector{<:Tuple})
+    staying = findall(transition -> transition isa Stay, collect(d.transitions))
+    jumping = findall(transition -> transition isa Jump, collect(d.transitions))
+    stay = sum(logpdf(stardist(process, d.ts[staying]), getindex.(descendants[staying], c))
+               for (c, process) in enumerate(d.process.regimes[d.regime]))
+    jump = sum(logpdf(coordinate_statdist(d.process, d.transitions[k].destination), descendants[k]) for k in jumping; init=0.0)
+    return stay + jump
+end

@@ -33,3 +33,17 @@ end
     ou = OrnsteinUhlenbeck(ou_iso.μ, 2 * 0.7 * 1.5 * Matrix(1.0I, 2, 2), 0.7 * Matrix(1.0I, 2, 2))
     @test fallback_logpdf(stardist(ou, ts; quadrature_rule=Grid(30)), ys) ≈ logpdf(star, ys) rtol=1e-8
 end
+
+@testitem "coordinate_stardist factorises over coordinates and transitions" setup=[Common] begin
+    regimes = RegimeProcess(switching_regimes([0.6, 0.4], 1.0),
+                            [(substitution_process(:WAG), substitution_process(:LG)),
+                             (substitution_process(:LG), substitution_process(:WAG))])
+    ts = [0.3, 0.8, 1.5]
+    transitions = (TorusEvol.Stay(), TorusEvol.Jump(2), TorusEvol.Stay())
+    descendants = [(3, 7), (12, 1), (3, 9)]
+    bruteforce = logsumexp(logpdf(TorusEvol.coordinate_statdist(regimes, 1), x) +
+                           sum(logpdf(TorusEvol.coordinate_transdist(regimes, t, x, 1, transition), y)
+                               for (t, transition, y) in zip(ts, transitions, descendants))
+                           for x in ((a, b) for a in 1:20 for b in 1:20))
+    @test logpdf(TorusEvol.coordinate_stardist(regimes, ts, 1, transitions), descendants) ≈ bruteforce
+end
