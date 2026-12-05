@@ -53,24 +53,33 @@ ancestral_regime((ancestor, transitions)) = ancestor
 branch_transition((ancestor, transitions), branch) = transitions[branch]
 inserted_regime((ancestor, transitions), branch) = transitions[branch].destination
 
-function column_logpdf(p::RegimeProcess, ts, sequences, o::ObservedState{<:TKF92State}, positions;
-                       quadrature_rule::QuadratureRule=Grid())
-    state = o.state
-    present = findall(Base.tail(column(state)))
-    sites = [sequences[d][positions[d]] for d in present]
-    if !state.link.ancestor
-        inserted = inserted_regime(state.regimes, only(present))
-        site = only(sites)
-        return coalesce(site.regime, inserted) == inserted ?
-            logpdf(coordinate_statdist(p, inserted), site.coordinates, Marginalise(quadrature_rule)) : -Inf
-    end
-    regime, transitions = state.regimes
-    present_transitions = Union{Stay,Jump}[transitions[d] for d in present]
-    all(coalesce(site.regime, destination(regime, transition)) == destination(regime, transition)
-        for (site, transition) in zip(sites, present_transitions)) || return -Inf
-    return logpdf(coordinate_stardist(p, ts[present], regime, present_transitions; quadrature_rule),
-                  [site.coordinates for site in sites])
+struct ColumnEmission{N}
+    present::NTuple{N,Bool}
+    logpdfs::Array{Float64,N}
 end
+
+function column_emission(p::RegimeProcess, quadratures, stationary, sequences, o::ObservedState{<:TKF92State{N}}) where {N}
+    state = o.state
+    present = Base.tail(column(state))
+    if state.link.ancestor
+        regime, transitions = state.regimes
+        regimes = ntuple(d -> present[d] ? destination(regime, transitions[d]) : 0, N)
+        shared = filter(d -> present[d] && transitions[d] isa Stay, 1:N)
+        star = sum(log.(reshape(star_pdfs(quadrature, shared), ntuple(d -> d in shared ? size(quadrature.transdist_pdfs[d], 2) : 1, N)))
+                   for quadrature in quadratures[regime])
+    else
+        regimes = ntuple(d -> present[d] ? inserted_regime(state.regimes, d) : 0, N)
+        shared = Int[]
+        star = zeros(ntuple(_ -> 1, N))
+    end
+    axis(values, d) = reshape(values, ntuple(k -> k == d ? length(values) : 1, N))
+    independent = [axis(stationary[regimes[d]][d], d) for d in findall(present) if !(d in shared)]
+    pinned = [axis([coalesce(r, regimes[d]) == regimes[d] ? 0.0 : -Inf for r in sequences[d].regimes], d) for d in findall(present)]
+    return ColumnEmission(present, reduce((table, terms) -> table .+ terms, [independent; pinned]; init=star))
+end
+
+column_logpdf(e::ColumnEmission, positions) =
+    e.logpdfs[CartesianIndex(map((position, present) -> present ? position : 1, positions, e.present))]
 
 function AlignmentHMM(tkf::TKF92, process, ts::AbstractVector)
     links_hmm = AlignmentHMM(links(tkf), ts)

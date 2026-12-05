@@ -45,8 +45,9 @@ struct SequenceTransition{P<:SequenceProcess,T<:Real,A<:RegimeSequence,M<:Alignm
 end
 function transdist(sp::SequenceProcess, t, ancestor::RegimeSequence{<:AbstractVector{<:Integer}})
     model = AlignmentHMM(sp.indel_model, sp.site_process, [t])
-    pinned_regimes(o, (i,)) = ancestral_regime(o.state.regimes) == ancestor.regimes[i] ? 0.0 : -Inf
-    posterior = AlignmentPosterior(marginal(model, (1,)), pinned_regimes, (length(ancestor),))
+    observed = marginal(model, (1,))
+    pinned_regimes(s, (i,)) = ancestral_regime(observed.states[s].state.regimes) == ancestor.regimes[i] ? 0.0 : -Inf
+    posterior = AlignmentPosterior(observed, pinned_regimes, (length(ancestor),))
     return SequenceTransition(sp, t, ancestor, model, posterior)
 end
 
@@ -70,9 +71,16 @@ end
 
 function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector;
                             quadrature_rule::QuadratureRule=Grid())
-    model = AlignmentHMM(sp.indel_model, sp.site_process, ts)
-    observed_column_logpdf(o, positions) = column_logpdf(sp.site_process, ts, sequences, o, positions; quadrature_rule)
-    return AlignmentPosterior(marginal(model, ntuple(d -> d+1, length(ts))), observed_column_logpdf, Tuple(length.(sequences)))
+    p = sp.site_process
+    model = marginal(AlignmentHMM(sp.indel_model, p, ts), ntuple(d -> d + 1, length(ts)))
+    quadratures = [ntuple(c -> StarQuadrature(regime[c], ts, [[site.coordinates[c] for site in sequence] for sequence in sequences]; quadrature_rule), length(regime))
+                   for regime in p.regimes]
+    marginalise = Marginalise(quadrature_rule)
+    stationary = [[[logpdf(coordinate_statdist(p, regime), site.coordinates, marginalise) for site in sequence] for sequence in sequences]
+                  for regime in eachindex(p.regimes)]
+    emissions = [column_emission(p, quadratures, stationary, sequences, state) for state in model.states[2:end-1]]
+    observed_column_logpdf(s, positions) = column_logpdf(emissions[s - 1], positions)
+    return AlignmentPosterior(model, observed_column_logpdf, Tuple(length.(sequences)))
 end
 
 Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector{<:RegimeSequence}) =
