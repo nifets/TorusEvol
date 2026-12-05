@@ -344,17 +344,17 @@ indels = SequenceProcess(TKF92(λ=0.1, μ=0.102, r=0.4), regimes)
 
 # ╔═╡ 3fdb6b48-9d70-4b32-a1ac-504bac459475
 begin
-    indel_live = Observable(initial_states)
+    indel_live = Observable(RegimeSequence(first.(initial_states), Base.tail.(initial_states)))
     indel_time = Observable(0.0)
     indel_lengths = Observable(Point2f[(0, length(initial_states))])
 end
 
 # ╔═╡ a92551f1-2232-4481-b56c-628ac057e2cc
 let
-    rebuild(states) = get_backbone(protein_chain(getindex.(states, 2), [s[3][1] for s in states], [s[3][2] for s in states]))
-    frame = lift(indel_live) do states
-        colours = [Makie.to_color(regime_colours[first(state)]) for state in states]
-        surface, vertex_colours = ribbon_mesh(rebuild(states), colours)
+    rebuild(coordinates) = get_backbone(protein_chain(first.(coordinates), [c[2][1] for c in coordinates], [c[2][2] for c in coordinates]))
+    frame = lift(indel_live) do sequence
+        colours = [Makie.to_color(regime_colours[regime]) for regime in sequence.regimes]
+        surface, vertex_colours = ribbon_mesh(rebuild(sequence.coordinates), colours)
         return (; surface, vertex_colours)
     end
     fig = Figure(size=(700, 800))

@@ -55,8 +55,8 @@ struct AlignmentPosterior{M<:AlignmentHMM,T<:AbstractArray,L<:Real} <: DiscreteD
 end
 
 # forward algorithm
-# logp_emission(state, pos)::Real
-function AlignmentPosterior(model::AlignmentHMM, logp_emission, lengths::Tuple)
+# column_logpdf(state, pos)::Real
+function AlignmentPosterior(model::AlignmentHMM, column_logpdf, lengths::Tuple)
     lP = log.(model.transitions)
     lattice = CartesianIndices(lengths .+ 1)
     table = fill(convert(eltype(lP), -Inf), size(lattice)..., length(model.states))
@@ -65,8 +65,8 @@ function AlignmentPosterior(model::AlignmentHMM, logp_emission, lengths::Tuple)
         state isa Start && continue
         prev = predecessor(pos, state)
         prev in lattice || continue
-        lp_emission = state isa End ? 0.0 : logp_emission(state, Tuple(pos - first(lattice)))
-        table[pos, s] = @views logsumexp(table[prev, :] .+ lP[:, s]) + lp_emission
+        lp_column = state isa End ? 0.0 : column_logpdf(state, Tuple(pos - first(lattice)))
+        table[pos, s] = @views logsumexp(table[prev, :] .+ lP[:, s]) + lp_column
     end
     return AlignmentPosterior(model, table, table[last(lattice), length(model.states)])
 end

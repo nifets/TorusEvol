@@ -51,6 +51,15 @@ ancestral_regime((ancestor, transitions)) = ancestor
 branch_transition((ancestor, transitions), branch) = transitions[branch]
 inserted_regime((ancestor, transitions), branch) = transitions[branch].destination
 
+function column_logpdf(p::RegimeProcess, ts, sequences, o::ObservedState{<:TKF92State}, positions)
+    state = o.state
+    present = findall(Base.tail(column(state)))
+    sites = [sequences[d][positions[d]] for d in present]
+    state.link.ancestor || return logpdf(coordinate_statdist(p, inserted_regime(state.regimes, only(present))), only(sites))
+    regime, transitions = state.regimes
+    return logpdf(coordinate_stardist(p, ts[present], regime, transitions[present]), sites)
+end
+
 function AlignmentHMM(tkf::TKF92, process, ts::AbstractVector)
     links_hmm = AlignmentHMM(links(tkf), ts)
     A = links_hmm.transitions

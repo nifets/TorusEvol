@@ -11,9 +11,9 @@
         p = pdf(stationary, k)
         @test mean(==(k), lengths) ≈ p atol=5sqrt(p * (1 - p) / n)
     end
-    sites = reduce(vcat, descendants)
+    descendant_regimes = [site.regime for descendant in descendants for site in descendant]
     weights = probs(TorusEvol.regime_statdist(regimes))
-    @test [mean(==(r), first.(sites)) for r in 1:2] ≈ weights atol=0.02
+    @test [mean(==(r), descendant_regimes) for r in 1:2] ≈ weights atol=0.02
 end
 
 @testitem "SequenceProcess transdist at small t keeps the ancestor" setup=[Common] begin
@@ -22,4 +22,22 @@ end
     process = SequenceProcess(TKF92(λ=1.0, μ=1.1, r=0.4), regimes)
     ancestors = [rand(statdist(process)) for _ in 1:200]
     @test mean(rand(transdist(process, 1e-6, ancestor)) == ancestor for ancestor in ancestors) > 0.99
+end
+
+@testitem "AlignmentPosterior evidence matches simulated stars" setup=[Common] begin
+    regimes = RegimeProcess(switching_regimes([0.6, 0.4], 1.0),
+                            [(TorusEvol.CTMC([0.5, 0.5], [-1.0 1.0; 1.0 -1.0]),),
+                             (TorusEvol.CTMC([0.8, 0.2], [-0.4 0.4; 1.6 -1.6]),)])
+    process = SequenceProcess(TKF92(λ=0.5, μ=1.0, r=0.3), regimes)
+    ts = [0.3, 1.2]
+    n = 20_000
+    stars = map(1:n) do _
+        ancestor = rand(statdist(process))
+        [rand(transdist(process, t, ancestor)).coordinates for t in ts]
+    end
+    counts = foldl((counts, star) -> (counts[star] = get(counts, star, 0) + 1; counts), stars; init=Dict{eltype(stars),Int}())
+    for (star, count) in first(sort(collect(counts); by=last, rev=true), 20)
+        p = exp(AlignmentPosterior(process, ts, star).log_evidence)
+        @test count / n ≈ p atol=5sqrt(p * (1 - p) / n)
+    end
 end
