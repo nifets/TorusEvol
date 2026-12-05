@@ -3,7 +3,7 @@ abstract type QuadratureRule end
 struct Grid <: QuadratureRule
     n::Int
 end
-Grid() = Grid(100)
+Grid() = Grid(60)
 
 struct Adaptive <: QuadratureRule
     rtol::Float64
