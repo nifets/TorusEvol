@@ -33,6 +33,7 @@ include("alignments/alignment_hmm.jl")
 include("alignments/marginalisation.jl")
 include("alignments/tkf91.jl")
 include("alignments/tkf92.jl")
+include("alignments/row_conditional.jl")
 include("processes/sequence_process.jl")
 
 include("plotting.jl")

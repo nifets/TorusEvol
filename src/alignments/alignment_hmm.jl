@@ -79,6 +79,29 @@ function AlignmentPosterior!(table::AbstractArray{<:Real}, model::AlignmentHMM, 
     return AlignmentPosterior(model, table, table[last(lattice), length(model.states)])
 end
 
+# sparse forward algorithm over only possible_states(pos)
+function AlignmentPosterior!(table::AbstractArray{<:Real}, model::AlignmentHMM, column_logpdf, possible_states)
+    lattice = CartesianIndices(size(table)[1:end-1])
+    origin = first(lattice)
+    logtransitions = log.(model.transitions)
+    offsets = [predecessor(origin, state) - origin for state in model.states]
+    function incoming(pos, s)
+        total = -Inf
+        for source in possible_states(pos)
+            total = logaddexp(total, table[pos, source] + logtransitions[source, s])
+        end
+        return total
+    end
+    table .= -Inf
+    table[origin, 1] = 0
+    for pos in lattice, s in possible_states(pos)
+        s == 1 && continue
+        previous = pos + offsets[s]
+        previous in lattice && (table[pos, s] = column_logpdf(s, Tuple(pos - origin)) + incoming(previous, s))
+    end
+    return AlignmentPosterior(model, table, incoming(last(lattice), length(model.states)))
+end
+
 AlignmentPosterior(model::AlignmentHMM, column_logpdf, lengths::Tuple) =
     AlignmentPosterior!(zeros(eltype(model.transitions), (lengths .+ 1)..., length(model.states)), model, column_logpdf)
 

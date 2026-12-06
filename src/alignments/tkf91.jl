@@ -64,13 +64,33 @@ end
 end_probability(from::TKF91State, tkf::TKF91, βs, γs) =
     prod(1 .- insertion_probabilities(from, βs, γs)[max(insertion_branch(from), 1):end]) * (1 - tkf.λ / tkf.μ)
 
-replace_descendant(state::TKF91State, branch, present, matched) =
-    TKF91State(state.ancestor, Base.setindex(state.descendants, present, branch), Base.setindex(state.matched, matched, branch))
-
-insertion_state(matched::NTuple{D,Bool}, branch) where {D} =
-    TKF91State(false, ntuple(k -> k == branch, D), pending_matches(matched, branch))
+function drop_row(link::TKF91State{D}, row) where {D}
+    row == 1 && return TKF91State(false, link.descendants, ntuple(_ -> false, D))
+    unset(flags) = Base.setindex(flags, false, row - 1)
+    return TKF91State(link.ancestor, unset(link.descendants), unset(link.matched))
+end
 
 immortal_link(D) = TKF91State(true, ntuple(_ -> true, D), ntuple(_ -> true, D))
+
+function with_row(link::TKF91State{D}, row, predecessors) where {D}
+    if row == 1
+        ancestral = TKF91State(true, link.descendants, link.descendants)
+        count(link.descendants) == 1 || return [ancestral]
+        branch = findfirst(link.descendants)
+        return unique([ancestral; [TKF91State(false, link.descendants, pending_matches((predecessor isa Start ? immortal_link(D) : predecessor).descendants, branch))
+                                   for predecessor in predecessors]])
+    end
+    set(flags) = Base.setindex(flags, true, row - 1)
+    link.ancestor && return [link, TKF91State(true, set(link.descendants), set(link.matched))]
+    row - 1 > insertion_branch(link) || return [link]
+    return [link, TKF91State(false, link.descendants, set(link.matched))]
+end
+
+function row_only_links(D, row, predecessors)
+    row == 1 && return [TKF91State(true, ntuple(_ -> false, D), ntuple(_ -> false, D))]
+    return unique([TKF91State(false, ntuple(==(row - 1), D), pending_matches((predecessor isa Start ? immortal_link(D) : predecessor).matched, row - 1))
+                   for predecessor in predecessors])
+end
 
 function link_states(D)
     scenarios = vec(collect(Iterators.product(ntuple(_ -> (true, false), D)...)))

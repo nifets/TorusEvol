@@ -5,6 +5,10 @@ end
 num_rows(::Type{<:ObservedState{S,N}}) where {S,N} = N
 
 column(o::ObservedState) = map(sequence -> column(o.state)[sequence], o.observed)
+drop_row(o::ObservedState, row) = drop_row(o.state, row)
+unobserved(state) = state
+unobserved(o::ObservedState) = o.state
+
 silent(state, observed::NTuple{N,Int}) where {N} = !any(column(ObservedState(state, observed)))
 silent(::Union{Start,End}, observed::NTuple{N,Int}) where {N} = false
 
@@ -25,8 +29,7 @@ function marginal(model::AlignmentHMM{S}, observed::NTuple{N,Int}) where {S,N}
     A, kept, hidden, exit_probs = silent_split(model, observed)
     kept_transitions = max.(A[kept, kept] + A[kept, hidden] * exit_probs, 0)
     states = ObservedState{S,N}[ObservedState(state, observed) for state in model.states[kept[2:end-1]]]
-    return AlignmentHMM(states, kept_transitions[1,2:end-1], kept_transitions[2:end-1,2:end-1],
-        kept_transitions[2:end-1, end], kept_transitions[1,end])
+    return AlignmentHMM{ObservedState{S,N},eltype(kept_transitions)}(Union{Start,ObservedState{S,N},End}[Start(); states; End()], kept_transitions)
 end
 
 struct PathConditional{M<:AlignmentHMM,N,P<:AbstractVector{<:ObservedState},T<:Real} <: DiscreteDistribution{PathVariate}

@@ -57,20 +57,13 @@ function fragment_regime_logpdf(p::RegimeProcess, column::Tuple, regimes, ts)
                for (present, t, transition) in zip(descs, ts, transitions) if present; init=0.0)
 end
 
-replace_transition(::Nothing, branch, transition) = nothing
-replace_transition((regime, transitions), branch, transition) = (regime, Base.setindex(transitions, transition, branch))
+drop_row(::Nothing, row) = nothing
+function drop_row((regime, transitions)::FragmentRegimes, row)
+    row == 1 && return (0, transitions)
+    return (regime, Base.setindex(transitions, nothing, row - 1))
+end
 
-replace_descendant(state::TKF92State, branch, present, matched, transition) =
-    TKF92State(replace_descendant(state.link, branch, present, matched), replace_transition(state.regimes, branch, transition))
-
-insertion_regimes(::Nothing, D, branch) = nothing
-insertion_regimes(jump::Jump, D, branch) = (0, ntuple(k -> k == branch ? jump : nothing, D))
-
-insertion_state(matched, branch, jump) =
-    TKF92State(insertion_state(matched, branch), insertion_regimes(jump, length(matched), branch))
-
-remove_descendant(path, branch) =
-    [replace_descendant(state, branch, false, false, nothing) for state in path if insertion_branch(state.link) != branch]
+drop_row(state::TKF92State, row) = TKF92State(drop_row(state.link, row), drop_row(state.regimes, row))
 
 ancestral_regime((ancestor, transitions)) = ancestor
 branch_transition((ancestor, transitions), branch) = transitions[branch]
@@ -133,6 +126,32 @@ transition_probability(tkf::TKF92, process, ts, from::TKF92State, ::End) =
     (1 - tkf.r) * transition_probability(links(tkf), ts, from.link, End())
 transition_probability(tkf::TKF92, process, ts, ::Start, ::End) =
     transition_probability(links(tkf), ts, Start(), End())
+transition_probability(tkf::TKF92, process, ts, from, to) = 0.0
+
+link(::Start) = Start()
+link(state::TKF92State) = state.link
+
+with_row(::Nothing, link, process, ts, row) = [nothing]
+function with_row((regime, transitions)::FragmentRegimes, link, process, ts, row)
+    if row == 1
+        link.ancestor && return [(ancestor_regime, transitions) for ancestor_regime in support(regime_statdist(process))]
+        return transitions[insertion_branch(link)] isa Jump ? [(0, transitions)] : []
+    end
+    branch = row - 1
+    link.ancestor && link.descendants[branch] || return [(regime, transitions)]
+    return [(regime, Base.setindex(transitions, transition, branch))
+            for transition in support(regime_transdist(process, ts[branch], regime))]
+end
+
+with_row(state::TKF92State{D}, process, ts, row, predecessors) where {D} =
+    [TKF92State{D,fragment_regimes_type(process, D)}(state_link, regimes)
+     for state_link in with_row(state.link, row, link.(predecessors))
+     for regimes in with_row(state.regimes, state_link, process, ts, row)]
+
+row_only_states(process, ts, row, predecessors) =
+    [TKF92State{length(ts),fragment_regimes_type(process, length(ts))}(state_link, regimes)
+     for state_link in row_only_links(length(ts), row, link.(predecessors))
+     for regimes in support(fragment_regime_dist(process, column(state_link), ts))]
 
 function AlignmentHMM(tkf::TKF92, process, ts::AbstractVector)
     State = TKF92State{length(ts),fragment_regimes_type(process, length(ts))}
