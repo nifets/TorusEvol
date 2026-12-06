@@ -113,13 +113,15 @@ row_only_states(process, ts, row, predecessors) =
      for state_link in row_only_links(length(ts), row, link.(predecessors))
      for regimes in support(fragment_regime_dist(process, column(state_link), ts))]
 
-function AlignmentHMM(tkf::TKF92, process, ts::AbstractVector)
-    State = TKF92State{length(ts),fragment_regimes_type(process, length(ts))}
-    candidates = [State(link, regimes) for link in link_states(length(ts))
+AlignmentHMM(tkf::TKF92, process, ts::AbstractVector) =
+    AlignmentHMM(tkf, process, ts, TKF92State{length(ts), fragment_regimes_type(process, length(ts))})
+
+function AlignmentHMM(tkf::TKF92, process, ts::AbstractVector, ::Type{State}) where {D,State<:TKF92State{D}}
+    candidates = [State(link, regimes) for link in link_states(D)
                   for regimes in support(fragment_regime_dist(process, column(link), ts))]
     regime_logpdfs = [fragment_regime_logpdf(process, column(state), state.regimes, ts) for state in candidates]
     states, regime_probabilities = candidates[isfinite.(regime_logpdfs)], exp.(filter(isfinite, regime_logpdfs))
-    links_hmm = AlignmentHMM(links(tkf), ts)
+    links_hmm = AlignmentHMM(links(tkf), ts, Val(D))
     link_indices = Dict(link => index for (index, link) in enumerate(links_hmm.states))
     indices = [link_indices[state.link] for state in states]
     L = links_hmm.transitions
