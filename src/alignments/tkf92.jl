@@ -22,7 +22,7 @@ struct TKF92State{D,R} <: AlignmentState
     regimes::R
 end
 column(state::TKF92State) = column(state.link)
-num_sequences(::Type{<:TKF92State{D}}) where {D} = D + 1
+num_rows(::Type{<:TKF92State{D}}) where {D} = D + 1
 
 fragment_regime_dist(::Nothing, column, ts) = LabelledCategorical([nothing], [1.0])
 

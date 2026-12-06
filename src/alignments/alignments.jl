@@ -36,7 +36,7 @@ Alignment(rows::AbstractVector{<:AbstractString}) =
 Base.length(a::Alignment) = size(a.columns, 2)
 Base.:(==)(a::Alignment, b::Alignment) = a.columns == b.columns
 Base.hash(a::Alignment, h::UInt) = hash(a.columns, h)
-num_sequences(a::Alignment) = size(a.columns, 1)
+num_rows(a::Alignment) = size(a.columns, 1)
 sequence_lengths(a::Alignment) = vec(sum(a.columns; dims=2))
 
 function Base.getindex(a::Alignment, rows, columns)
@@ -47,7 +47,7 @@ end
 Base.getindex(a::Alignment, rows::AbstractVector{<:Integer}) = a[rows, :]
 
 function Base.show(io::IO, ::MIME"text/plain", a::Alignment)
-    print(io, "Alignment with ", num_sequences(a), " sequences and ", length(a), " columns")
+    print(io, "Alignment with ", num_rows(a), " sequences and ", length(a), " columns")
     for row in eachrow(a.columns)
         print(io, "\n", String(map(present -> present ? '#' : '-', row)))
     end

@@ -2,7 +2,7 @@ struct ObservedState{S<:AlignmentState,N} <: AlignmentState
     state::S
     observed::NTuple{N,Int}
 end
-num_sequences(::Type{<:ObservedState{S,N}}) where {S,N} = N
+num_rows(::Type{<:ObservedState{S,N}}) where {S,N} = N
 
 column(o::ObservedState) = map(sequence -> column(o.state)[sequence], o.observed)
 silent(state, observed::NTuple{N,Int}) where {N} = !any(column(ObservedState(state, observed)))
@@ -20,8 +20,8 @@ function silent_split(model::AlignmentHMM, observed::NTuple{N,Int}) where {N}
 end
 
 function marginal(model::AlignmentHMM{S}, observed::NTuple{N,Int}) where {S,N}
-    allunique(observed) && all(in(1:num_sequences(S)), observed) ||
-        throw(ArgumentError("observed must be distinct sequence indices"))
+    allunique(observed) && all(in(1:num_rows(S)), observed) ||
+        throw(ArgumentError("observed must be distinct row indices"))
     A, kept, hidden, exit_probs = silent_split(model, observed)
     kept_transitions = max.(A[kept, kept] + A[kept, hidden] * exit_probs, 0)
     states = ObservedState{S,N}[ObservedState(state, observed) for state in model.states[kept[2:end-1]]]

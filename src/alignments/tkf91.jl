@@ -30,7 +30,7 @@ end
 
 column(state::TKF91State) = (state.ancestor, state.descendants...)
 
-num_sequences(::Type{<:TKF91State{D}}) where {D} = D + 1
+num_rows(::Type{<:TKF91State{D}}) where {D} = D + 1
 
 insertion_branch(state::TKF91State) = state.ancestor ? 0 : findfirst(state.descendants)
 

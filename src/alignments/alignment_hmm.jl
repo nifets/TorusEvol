@@ -8,10 +8,10 @@ predecessor(pos, state) = pos - CartesianIndex(column(state))
 predecessor(pos, ::Union{Start,End}) = pos
 
 Alignment(path::AbstractVector{S}) where {S<:AlignmentState} =
-    Alignment(BitMatrix(reduce(hcat, collect.(column.(path)); init=falses(num_sequences(S), 0))))
+    Alignment(BitMatrix(reduce(hcat, collect.(column.(path)); init=falses(num_rows(S), 0))))
 
 site_positions(path::AbstractVector{S}) where {S<:AlignmentState} =
-    accumulate((pos, state) -> pos .+ column(state), path; init=ntuple(_ -> 0, num_sequences(S)))
+    accumulate((pos, state) -> pos .+ column(state), path; init=ntuple(_ -> 0, num_rows(S)))
 
 struct PathVariate <: VariateForm end
 
