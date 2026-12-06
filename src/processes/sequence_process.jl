@@ -85,31 +85,33 @@ rand_with_alignment(d::StarDistribution{<:SequenceProcess}) = rand_with_alignmen
 Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess}) = rand_with_alignment(rng, d).descendants
 
 struct ColumnEmission{N,T<:Real}
-    present::NTuple{N,Bool}
-    logpdfs::Array{T,N}
+    stayed::NTuple{N,Bool} # descendants whose site didn't get reset
+    stardist_logpdfs::Array{T,N}
+    statdist_logpdfs::Vector{Tuple{Int,Vector{T}}}
 end
 
 function column_emission(stardist_tables, statdist_tables, o::ObservedState{<:TKF92State{N}}) where {N}
     state = o.state
     present = Base.tail(column(state))
     lengths = ntuple(d -> length(first(statdist_tables)[d]), N)
-    axis(values, d) = reshape(values, ntuple(k -> k == d ? length(values) : 1, N))
     if state.link.ancestor
         regime, transitions = state.regimes
         regimes = ntuple(d -> present[d] ? destination(regime, transitions[d]) : 0, N)
-        shared = ntuple(d -> present[d] && transitions[d] isa Stay, N)
-        star = reshape(stardist_tables[regime][shared], ntuple(d -> shared[d] ? lengths[d] : 1, N))
+        stayed = ntuple(d -> present[d] && transitions[d] isa Stay, N)
+        stardist_logpdfs = reshape(stardist_tables[regime][stayed], ntuple(d -> stayed[d] ? lengths[d] : 1, N))
     else
         regimes = ntuple(d -> present[d] ? inserted_regime(state.regimes, d) : 0, N)
-        shared = ntuple(_ -> false, N)
-        star = zeros(ntuple(_ -> 1, N))
+        stayed = ntuple(_ -> false, N)
+        stardist_logpdfs = zeros(ntuple(_ -> 1, N))
     end
-    independent = [axis(statdist_tables[regimes[d]][d], d) for d in findall(present) if !shared[d]]
-    return ColumnEmission(present, reduce((table, terms) -> table .+ terms, independent; init=star))
+    statdist_logpdfs = [(d, statdist_tables[regimes[d]][d]) for d in findall(present) if !stayed[d]]
+    T = promote_type(eltype(stardist_logpdfs), (eltype(logpdfs) for (_, logpdfs) in statdist_logpdfs)...)
+    return ColumnEmission(stayed, convert(Array{T,N}, stardist_logpdfs), Tuple{Int,Vector{T}}[statdist_logpdfs...])
 end
 
 column_logpdf(e::ColumnEmission, positions) =
-    e.logpdfs[CartesianIndex(map((position, present) -> present ? position : 1, positions, e.present))]
+    sum(logpdfs[positions[d]] for (d, logpdfs) in e.statdist_logpdfs;
+        init=e.stardist_logpdfs[CartesianIndex(map((position, stayed) -> stayed ? position : 1, positions, e.stayed))])
 
 function column_logpdf(p::RegimeProcess, ts, sequences, o::ObservedState{<:TKF92State}, positions;
                        quadrature_rule::QuadratureRule=Grid())
@@ -154,13 +156,13 @@ function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, seq
     p = sp.site_process
     N = length(ts)
     model = marginal(AlignmentHMM(sp.indel_model, p, ts), ntuple(d -> d + 1, N))
-    stardist_tables = [Dict(shared => stardist_logpdfs(p, ts, sequences, regime, findall(shared); quadrature_rule)
-                               for shared in Iterators.product(ntuple(_ -> (false, true), N)...))
+    stardist_tables = [Dict(stayed => stardist_logpdfs(p, ts, sequences, regime, findall(stayed); quadrature_rule)
+                               for stayed in Iterators.product(ntuple(_ -> (false, true), N)...))
                           for regime in eachindex(p.regimes)]
     statdist_tables = [[statdist_logpdfs(p, sequence, regime; quadrature_rule) for sequence in sequences] for regime in eachindex(p.regimes)]
     emissions = [column_emission(stardist_tables, statdist_tables, state) for state in model.states[2:end-1]]
     observed_column_logpdf(s, positions) = column_logpdf(emissions[s - 1], positions)
-    T = promote_type(eltype(model.transitions), (eltype(emission.logpdfs) for emission in emissions)...)
+    T = promote_type(eltype(model.transitions), (eltype(emission.stardist_logpdfs) for emission in emissions)...)
     return AlignmentPosterior!(zeros(T, (length.(sequences) .+ 1)..., length(model.states)), model, observed_column_logpdf)
 end
 
