@@ -84,9 +84,9 @@ rand_with_alignment(d::StarDistribution{<:SequenceProcess}) = rand_with_alignmen
 
 Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess}) = rand_with_alignment(rng, d).descendants
 
-struct ColumnEmission{N}
+struct ColumnEmission{N,T<:Real}
     present::NTuple{N,Bool}
-    logpdfs::Array{Float64,N}
+    logpdfs::Array{T,N}
 end
 
 function column_emission(stardist_tables, statdist_tables, o::ObservedState{<:TKF92State{N}}) where {N}
@@ -160,7 +160,8 @@ function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, seq
     statdist_tables = [[statdist_logpdfs(p, sequence, regime; quadrature_rule) for sequence in sequences] for regime in eachindex(p.regimes)]
     emissions = [column_emission(stardist_tables, statdist_tables, state) for state in model.states[2:end-1]]
     observed_column_logpdf(s, positions) = column_logpdf(emissions[s - 1], positions)
-    return AlignmentPosterior(model, observed_column_logpdf, Tuple(length.(sequences)))
+    T = promote_type(eltype(model.transitions), (eltype(emission.logpdfs) for emission in emissions)...)
+    return AlignmentPosterior!(zeros(T, (length.(sequences) .+ 1)..., length(model.states)), model, observed_column_logpdf)
 end
 
 Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector{<:RegimeSequence}) =

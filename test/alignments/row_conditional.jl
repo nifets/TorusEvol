@@ -71,3 +71,24 @@ end
         end
     end
 end
+
+@testitem "row_column_logpdf is differentiable in the site parameters" setup=[Common] begin
+    using ForwardDiff, FiniteDifferences
+    function regimes(θ)
+        reset, μ_𝜙, σ_𝜙 = θ[4:6]
+        return RegimeProcess(switching_regimes([0.6, 0.4], 0.7),
+                             [(substitution_process(:WAG), ResettingProcess(WrappedDiffusion(μ_𝜙, -0.7, σ_𝜙, 0.6, 1.0, 1.0, 0.3), reset)),
+                              (substitution_process(:LG), ResettingProcess(WrappedDiffusion(-2.1, 2.3, 0.7, 0.7, 1.0, 1.0, -0.3), 0.5))])
+    end
+    θ = [0.3, 0.8, 1.2, 0.5, -1.1, 0.6]
+    star = stardist(SequenceProcess(TKF92(λ=0.5, μ=0.6, r=0.4), regimes(θ)), θ[1:3])
+    (; alignment_path, descendants) = first(filter(draw -> all(3 .<= length.(draw.descendants) .<= 8),
+                                                   [TorusEvol.rand_with_alignment(star) for _ in 1:100]))
+    observed_path = filter(state -> any(TorusEvol.column(state)), TorusEvol.drop_row.(alignment_path, 2))
+    function f(θ)
+        quadrature = TorusEvol.RegimeStarQuadrature(regimes(θ), θ[1:3], descendants; quadrature_rule=Grid(20))
+        column_logpdf = TorusEvol.row_column_logpdf(quadrature, alignment_path, 2)
+        return sum(filter(isfinite, [column_logpdf(state, k, i) for (k, state) in enumerate(observed_path) for i in eachindex(descendants[1])]))
+    end
+    @test ForwardDiff.gradient(f, θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+end

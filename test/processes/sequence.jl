@@ -75,3 +75,18 @@ end
         end
     end
 end
+
+@testitem "SequenceProcess stardist logpdf is differentiable in the site parameters" setup=[Common] begin
+    using ForwardDiff, FiniteDifferences
+    function star(θ)
+        t₁, t₂, reset, μ_𝜙, σ_𝜙 = θ
+        regimes = RegimeProcess(switching_regimes([0.6, 0.4], 0.7),
+                                [(substitution_process(:WAG), ResettingProcess(WrappedDiffusion(μ_𝜙, -0.7, σ_𝜙, 0.6, 1.0, 1.0, 0.3), reset)),
+                                 (substitution_process(:LG), ResettingProcess(WrappedDiffusion(-2.1, 2.3, 0.7, 0.7, 1.0, 1.0, -0.3), 0.5))])
+        return stardist(SequenceProcess(TKF92(λ=0.5, μ=0.6, r=0.4), regimes), [t₁, t₂]; quadrature_rule=Grid(20))
+    end
+    θ = [0.3, 0.8, 0.5, -1.1, 0.6]
+    descendants = first(filter(sequences -> all(3 .<= length.(sequences) .<= 8), [rand(star(θ)) for _ in 1:100]))
+    f(θ) = logpdf(star(θ), descendants)
+    @test ForwardDiff.gradient(f, θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+end

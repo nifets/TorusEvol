@@ -22,6 +22,13 @@ end
     @test_throws ArgumentError WrappedDiffusion(0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0)
 end
 
+@testitem "WrappedDiffusion drift coefficient is differentiable at a repeated drift eigenvalue" setup=[Common] begin
+    using ForwardDiff, FiniteDifferences
+    f(θ) = sum(TorusEvol.drift_coefficient(WrappedDiffusion(θ...), 0.7))
+    θ = [-1.5, 1.0, 1.4, 1.6, 0.8, 0.8, 0.0]
+    @test ForwardDiff.gradient(f, θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+end
+
 @testitem "WrappedDiffusion transition density near the ±π boundary matches a sum over windings" setup=[Common] begin
     process = WrappedDiffusion(-1.5, 1.0, 1.4, 1.6, 0.8, 0.8, 0.0)
     windings = [2π .* [a, b] for a in -6:6, b in -6:6]

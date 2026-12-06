@@ -108,11 +108,16 @@ function drift_coefficient_2d(A, t)
     r = tr(A) / 2
     q² = r^2 - det(A)
     q² < 0 && return exp(-t * A)
-    q = sqrt(q²)
-    return 𝑎(-t, r, q) * I + 𝑏(-t, r, q) * A
+    c, s = cosh_and_sinhc(q², t)
+    return exp(-r * t) * ((c + r * s) * I - s * A)
 end
-𝑎(t, r, q) =  exp(r * t) * cosh(q*t) - r * 𝑏(t, r, q)
-𝑏(t, r, q) = iszero(q) ? exp(r * t) * t : exp(r * t) * sinh(q * t) / q
+
+function cosh_and_sinhc(q², t)
+    x = q² * t^2
+    abs(x) < 1e-6 && return (1 + x / 2 + x^2 / 24, t * (1 + x / 6 + x^2 / 120))
+    q = sqrt(q²)
+    return (cosh(q * t), sinh(q * t) / q)
+end
 
 function drift(p::WrappedDiffusion, x::AbstractVector{<:Real})
     wn = statdist(p)
@@ -187,7 +192,7 @@ function Distributions._logpdf!(r::AbstractArray{<:Real}, d::WrappedDiffusionTra
     lattice_norms = sum(abs2, whitened_lattice; dims=1)
     means = stack(mean.(d.driftdists))
     whitened = similar(means)
-    cross = zeros(size(means, 2), size(whitened_lattice, 2))
+    cross = zeros(promote_type(eltype(means), eltype(whitened_lattice)), size(means, 2), size(whitened_lattice, 2))
     exponents = similar(cross)
     normaliser = (size(X, 1) * log(2π) + logdet(unwrapped(drift).Σ)) / 2
     for (i, x) in enumerate(eachcol(X))

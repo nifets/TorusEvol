@@ -120,10 +120,7 @@ function substitution_process(S::LowerTriangular, Π::AbstractVector; r = 1.0)
     mean_replacement = -dot(Q[diagind(Q)], Π)
     mean_replacement > 0 || throw(ArgumentError("mean substitution rate must be positive"))
 
-    Q ./= mean_replacement
-    Q .*= r
-
-    return CTMC(Π, Q)
+    return CTMC(Π, Q .* (r / mean_replacement))
 end
 
 const PAML_DIR = pkgdir(@__MODULE__, "data", "paml")

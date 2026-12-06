@@ -129,9 +129,11 @@ function stardist_logpdfs(p::RegimeProcess, ts::AbstractVector{<:Real}, sequence
     return reduce((table, terms) -> table .+ terms, pinned; init=star)
 end
 
-statdist_logpdfs(p::RegimeProcess, sequence, regime::Integer; quadrature_rule::QuadratureRule=Grid()) =
-    [coalesce(site.regime, regime) == regime ? logpdf(coordinate_statdist(p, regime), site.coordinates, Marginalise(quadrature_rule)) : -Inf
-     for site in sequence]
+function statdist_logpdfs(p::RegimeProcess, sequence, regime::Integer; quadrature_rule::QuadratureRule=Grid())
+    logpdfs = [coalesce(site.regime, regime) == regime ? logpdf(coordinate_statdist(p, regime), site.coordinates, Marginalise(quadrature_rule)) : -Inf
+               for site in sequence]
+    return convert(Vector{mapreduce(typeof, promote_type, logpdfs; init=Float64)}, logpdfs)
+end
 
 struct RegimeStarQuadrature{Q,P,S,L}
     quadratures::Q       # [regime][coordinate]
@@ -168,26 +170,28 @@ column_logpdf(q::RegimeStarQuadrature, regime, descendants, transitions, positio
     star_logpdf(q, regime, staying(descendants, transitions, positions)...) + regime_logpdf(q, regime, descendants, transitions, positions)
 
 function stay_logpdfs(q::RegimeStarQuadrature, regime, columns, descendant)
-    table = fill(-Inf, length(columns), length(q.regime_logpdfs[regime][descendant]))
     stays = [staying(Base.tail(column)...) for column in columns]
     groups = Dict{Any,Vector{Int}}()
     for (k, (descendants, _)) in enumerate(stays)
         first(columns[k]) == regime || continue
         push!(get!(groups, length(descendants) <= 1 ? Tuple(descendants) : :quadrature, Int[]), k)
     end
-    for (group, ks) in groups
-        table[ks, :] .= if group == ()
-            q.statdist_logpdfs[regime][descendant]'
-        elseif group == :quadrature
-            sum(stardist_logpdfs(quadrature, stack((node_logweights(quadrature, stays[k]...) for k in ks); dims=1), descendant)
-                for quadrature in q.quadratures[regime])
-        else
-            other, other_positions = only(group), [only(last(stays[k])) for k in ks]
-            other < descendant ? q.pair_logpdfs[(other, descendant)][regime][other_positions, :] :
-                                 permutedims(q.pair_logpdfs[(descendant, other)][regime][:, other_positions])
-        end
+    function group_logpdfs(group, ks)
+        group == () && return q.statdist_logpdfs[regime][descendant]'
+        group == :quadrature && return sum(stardist_logpdfs(quadrature, stack((node_logweights(quadrature, stays[k]...) for k in ks); dims=1), descendant)
+                                           for quadrature in q.quadratures[regime])
+        other, other_positions = only(group), [only(last(stays[k])) for k in ks]
+        return other < descendant ? q.pair_logpdfs[(other, descendant)][regime][other_positions, :] :
+                                    permutedims(q.pair_logpdfs[(descendant, other)][regime][:, other_positions])
     end
-    return table .+ [regime_logpdf(q, column...) for column in columns] .+ q.regime_logpdfs[regime][descendant]'
+    blocks = [ks => group_logpdfs(group, ks) for (group, ks) in groups]
+    others = [regime_logpdf(q, column...) for column in columns]
+    T = promote_type(eltype(others), eltype(q.regime_logpdfs[regime][descendant]), (eltype(last(block)) for block in blocks)...)
+    table = fill(T(-Inf), length(columns), length(q.regime_logpdfs[regime][descendant]))
+    for (ks, block) in blocks
+        table[ks, :] .= block
+    end
+    return table .+ others .+ q.regime_logpdfs[regime][descendant]'
 end
 
 struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:AbstractVector{<:Union{Stay,Jump}},R<:QuadratureRule} <: Distribution{StarVariate,ValueSupport}

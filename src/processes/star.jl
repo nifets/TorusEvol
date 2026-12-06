@@ -43,11 +43,12 @@ end
 
 transdist_logpdfs(p::AbstractProcess, t::Real, nodes::AbstractVector, observations::AbstractVector, marginalise::Marginalise) =
     (transdists = [transdist(p, t, node) for node in nodes];
-     Float64[logpdf(d,y,marginalise) for d in transdists, y in observations])
+     [logpdf(d,y,marginalise) for d in transdists, y in observations])
 
 function transdist_logpdfs(p::AbstractProcess, t::Real, nodes::AbstractVector, observations::AbstractVector{<:Union{Real,AbstractVector{<:Real}}}, ::Marginalise)
-    isempty(observations) && return zeros(length(nodes), 0)
-    logpdfs = jointlogpdf!(zeros(length(observations), length(nodes)), p, t, stack(observations), stack(nodes))
+    T = typeof(logpdf(transdist(p, t, first(nodes)), first(nodes)))
+    isempty(observations) && return zeros(T, length(nodes), 0)
+    logpdfs = jointlogpdf!(zeros(T, length(observations), length(nodes)), p, t, stack(observations), stack(nodes))
     return permutedims(logpdfs .- [logpdf(statdist(p), node) for node in nodes]')
 end
 
@@ -93,10 +94,12 @@ function stardist_logpdfs(d::StarDistribution, sites::AbstractVector)
     first_sites, second_sites = sites
     observed(y) = !(y isa Missing) && !any(ismissing, y)
     rows, other_rows = findall(observed, first_sites), findall(!observed, first_sites)
-    table = zeros(length(first_sites), length(second_sites))
     ancestors = [identity.(y) for y in first_sites[rows]]
-    isempty(rows) || (table[rows, :] .= [logpdf(statdist(d.process), y) for y in ancestors] .+
-        transdist_logpdfs(d.process, sum(d.ts), ancestors, second_sites, marginalise))
-    table[other_rows, :] .= [logpdf(d, [a, b]) for a in first_sites[other_rows], b in second_sites]
+    pulley = isempty(rows) ? zeros(0, length(second_sites)) :
+        [logpdf(statdist(d.process), y) for y in ancestors] .+ transdist_logpdfs(d.process, sum(d.ts), ancestors, second_sites, marginalise)
+    others = [logpdf(d, [a, b]) for a in first_sites[other_rows], b in second_sites]
+    table = zeros(promote_type(eltype(pulley), isempty(others) ? eltype(pulley) : eltype(others)), length(first_sites), length(second_sites))
+    table[rows, :] .= pulley
+    table[other_rows, :] .= others
     return table
 end

@@ -61,9 +61,9 @@ function AlignmentPosterior!(table::AbstractArray{<:Real}, model::AlignmentHMM, 
     table .= -Inf
     table[first(lattice), 1] = 0 # first state is Start
     offset(s) = predecessor(first(lattice), model.states[s])
-    groups = [(; states, transitions=permutedims(model.transitions[:, states]), sums=zeros(length(states)))
+    groups = [(; states, transitions=permutedims(model.transitions[:, states]), sums=zeros(eltype(table), length(states)))
               for states in (filter(s -> offset(s) == o, 2:length(model.states)) for o in unique(offset.(2:length(model.states))))]
-    scaled = zeros(length(model.states))
+    scaled = zeros(eltype(table), length(model.states))
     lp_column(s, pos) = model.states[s] isa End ? 0.0 : column_logpdf(s, Tuple(pos - first(lattice)))
     for pos in lattice
         for (; states, transitions, sums) in groups

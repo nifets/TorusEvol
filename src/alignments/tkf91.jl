@@ -55,7 +55,7 @@ function next_probability(from::TKF91State, to::TKF91State, tkf::TKF91, βs, γs
     to.ancestor && return prod(1 .- insertions[first_branch:end]) * tkf.λ / tkf.μ
 
     branch = insertion_branch(to)
-    (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return 0.0
+    (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return zero(eltype(insertions))
     # no insertions before `branch` and insertion at `branch`
     return prod(1 .- insertions[first_branch:branch-1]) * insertions[branch]
 end
