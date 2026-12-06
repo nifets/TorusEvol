@@ -60,3 +60,18 @@ end
         end
     end
 end
+
+@testitem "rand_with_alignment draws descendants consistent with its alignment path" setup=[Common] begin
+    regimes = RegimeProcess(switching_regimes([0.6, 0.4], 1.0), [(substitution_process(:WAG),), (substitution_process(:LG),)])
+    star = stardist(SequenceProcess(TKF92(λ=0.9, μ=1.0, r=0.6), regimes), [0.4, 0.9, 1.3])
+    for _ in 1:200
+        (; alignment_path, ancestor, descendants) = TorusEvol.rand_with_alignment(star)
+        @test [length(ancestor); length.(descendants)] == TorusEvol.sequence_lengths(TorusEvol.Alignment(alignment_path))
+        for (branch, descendant) in enumerate(descendants)
+            states = filter(state -> TorusEvol.column(state)[branch + 1], alignment_path)
+            expected = [state.link.ancestor ? TorusEvol.destination(state.regimes[1], state.regimes[2][branch]) : TorusEvol.inserted_regime(state.regimes, branch)
+                        for state in states]
+            @test descendant.regimes == expected
+        end
+    end
+end

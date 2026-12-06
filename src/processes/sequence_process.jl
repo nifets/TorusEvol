@@ -51,23 +51,38 @@ function transdist(sp::SequenceProcess, t, ancestor::RegimeSequence{<:AbstractVe
     return SequenceTransition(sp, t, ancestor, model, posterior)
 end
 
-function descendant_site(rng::AbstractRNG, p::RegimeProcess, t, state::TKF92State, ancestor, i)
+function descendant_site(rng::AbstractRNG, p::RegimeProcess, t, state::TKF92State, ancestor_site, branch)
     if !first(column(state))
-        regime = inserted_regime(state.regimes, 1)
+        regime = inserted_regime(state.regimes, branch)
         return RegimeState(regime, stationary_coordinates(rng, p, regime))
     end
-    (; regime, coordinates) = ancestor[i]
-    transition = branch_transition(state.regimes, 1)
+    (; regime, coordinates) = ancestor_site
+    transition = branch_transition(state.regimes, branch)
     return RegimeState(destination(regime, transition), rand(rng, coordinate_transdist(p, t, coordinates, regime, transition)))
 end
 
 function Base.rand(rng::AbstractRNG, d::SequenceTransition)
     (; process, t, ancestor, model, posterior) = d
     path = rand(rng, PathConditional(model, (1,), rand(rng, posterior)))
-    sites = [descendant_site(rng, process.site_process, t, state, ancestor, first(pos))
+    sites = [descendant_site(rng, process.site_process, t, state, first(column(state)) ? ancestor[first(pos)] : nothing, 1)
              for (state, pos) in zip(path, site_positions(path)) if last(column(state))]
     return RegimeSequence(sites)
 end
+
+function rand_with_alignment(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess})
+    (; indel_model, site_process) = d.process
+    alignment_path = rand(rng, AlignmentHMM(indel_model, site_process, d.ts))
+    ancestor_sites = [first(column(state)) ?
+                      RegimeState(ancestral_regime(state.regimes), stationary_coordinates(rng, site_process, ancestral_regime(state.regimes))) :
+                      nothing for state in alignment_path]
+    descendants = [RegimeSequence([descendant_site(rng, site_process, t, state, ancestor_site, branch)
+                                   for (state, ancestor_site) in zip(alignment_path, ancestor_sites) if column(state)[branch + 1]])
+                   for (branch, t) in enumerate(d.ts)]
+    return (; alignment_path, ancestor=RegimeSequence(RegimeState[site for site in ancestor_sites if site !== nothing]), descendants)
+end
+rand_with_alignment(d::StarDistribution{<:SequenceProcess}) = rand_with_alignment(Random.default_rng(), d)
+
+Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess}) = rand_with_alignment(rng, d).descendants
 
 struct ColumnEmission{N}
     present::NTuple{N,Bool}
@@ -124,7 +139,7 @@ function row_column_logpdf(q::RegimeStarQuadrature, alignment_path, row)
     columns = [regime_column_at(state, position) for (state, position) in zip(observed_path, positions)]
     others = [column_logpdf(q, column...) for column in columns]
     stays = [stay_logpdfs(q, regime, columns, d) for regime in eachindex(q.quadratures)]
-    function row_logpdf(state, k, i)
+    return function (state, k, i)
         column(state)[row] || return others[k]
         regime, transitions = state.regimes
         transition = transitions[d]
@@ -132,7 +147,6 @@ function row_column_logpdf(q::RegimeStarQuadrature, alignment_path, row)
         state.link.ancestor || return jump
         return transition isa Stay ? stays[regime][k, i] : others[k] + jump
     end
-    return row_logpdf
 end
 
 function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector;
