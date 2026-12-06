@@ -64,17 +64,29 @@ end
 end_probability(from::TKF91State, tkf::TKF91, βs, γs) =
     prod(1 .- insertion_probabilities(from, βs, γs)[max(insertion_branch(from), 1):end]) * (1 - tkf.λ / tkf.μ)
 
-function AlignmentHMM(tkf::TKF91, ts::AbstractVector)
-    D = length(ts)
-    αs, βs, γs = fragment_probabilities(tkf, ts)
+immortal_link(D) = TKF91State(true, ntuple(_ -> true, D), ntuple(_ -> true, D))
+
+function link_states(D)
     scenarios = vec(collect(Iterators.product(ntuple(_ -> (true, false), D)...)))
-    ancestral = [(TKF91State(true, matched, matched), match_probability(matched, αs)) for matched in scenarios]
-    insertions = unique([(TKF91State(false, ntuple(k -> k == branch, D), pending_matches(matched, branch)), 1.0)
+    ancestral = [TKF91State(true, matched, matched) for matched in scenarios]
+    insertions = unique([TKF91State(false, ntuple(k -> k == branch, D), pending_matches(matched, branch))
                          for matched in scenarios for branch in 1:D])
-    states, weights = first.([ancestral; insertions]), last.([ancestral; insertions])
-    immortal_link = TKF91State(true, ntuple(_ -> true, D), ntuple(_ -> true, D))
-    p_start = [next_probability(immortal_link, to, tkf, βs, γs) * w for (to, w) in zip(states, weights)]
-    transitions = [next_probability(from, to, tkf, βs, γs) * w for from in states, (to, w) in zip(states, weights)]
-    p_end = [end_probability(from, tkf, βs, γs) for from in states]
-    return AlignmentHMM(states, p_start, transitions, p_end, end_probability(immortal_link, tkf, βs, γs))
+    return [ancestral; insertions]
+end
+
+function transition_probability(tkf::TKF91, ts, from::TKF91State, to::TKF91State)
+    (; α, β, γ) = fragment_probabilities(tkf, ts)
+    return next_probability(from, to, tkf, β, γ) * (to.ancestor ? match_probability(to.matched, α) : 1.0)
+end
+function transition_probability(tkf::TKF91, ts, from::TKF91State, ::End)
+    (; β, γ) = fragment_probabilities(tkf, ts)
+    return end_probability(from, tkf, β, γ)
+end
+transition_probability(tkf::TKF91, ts, ::Start, to) = transition_probability(tkf, ts, immortal_link(length(ts)), to)
+
+function AlignmentHMM(tkf::TKF91, ts::AbstractVector)
+    states = link_states(length(ts))
+    probability(from, to) = transition_probability(tkf, ts, from, to)
+    return AlignmentHMM(states, probability.(Ref(Start()), states), probability.(states, permutedims(states)),
+                        probability.(states, Ref(End())), probability(Start(), End()))
 end
