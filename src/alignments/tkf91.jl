@@ -17,7 +17,8 @@ function fragment_probabilities(tkf::TKF91, t)
     # β = ℙ[surviving link gives at least one birth in time t]
     β = @. λ * -expm1((λ - μ) * t) / (μ - λ * exp((λ - μ) * t))
     # γ = ℙ[dying link gives at least one birth in time t]
-    γ = @. ifelse(μ * t > 1e-5, 1 - μ * β / (λ * (1 - α)),
+    γ = @. ifelse(μ * t > 1e-5,
+        exp((λ - μ) * t) * (λ * expm1(-μ * t) - μ * expm1(-λ * t)) / ((μ - λ * exp((λ - μ) * t)) * -expm1(-μ * t)),
         λ * t / 2 - λ * t^2 * (2λ + 5μ) / 12)
     return (; α, β, γ)
 end

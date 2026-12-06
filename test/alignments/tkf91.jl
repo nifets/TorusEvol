@@ -5,6 +5,13 @@
     @test below ≈ above rtol=1e-6
 end
 
+@testitem "TKF91 fragment probabilities are valid when the insertion rate is far below or close to the deletion rate" setup=[Common] begin
+    for μ in (1e-4, 1.0, 1e3), κ in (1e-8, 1 - 1e-8)
+        (; β, γ) = TorusEvol.fragment_probabilities(TKF91(λ=κ * μ, μ=μ), [0.3, 0.8])
+        @test all(p -> 0 <= p <= 1, [β; γ])
+    end
+end
+
 @testitem "TKF91 star branches are pairs" setup=[Common] begin
     tkf = TKF91(λ=1.0, μ=1.1)
     ts = [1.0, 0.5]
