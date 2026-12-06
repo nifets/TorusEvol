@@ -23,7 +23,7 @@ function discrete_ellipsoid(𝛷::MvNormal; tol=1e-10)
     radius = sqrt(quantile(Chisq(d), 1 - tol))
     corners = product_points(fill([-π, π], d))
     cell_radius = sqrt(maximum(sqmahal(centred_normal, corners)))
-    expanded_radius = radius + cell_radius
+    expanded_radius = sqrt(radius^2 + cell_radius^2) + cell_radius
 
     winding_ranges = map(1:d) do i
         extent = expanded_radius * sqrt(Σ[i, i])
