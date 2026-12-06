@@ -69,6 +69,72 @@ function Base.rand(rng::AbstractRNG, d::SequenceTransition)
     return RegimeSequence(sites)
 end
 
+struct ColumnEmission{N}
+    present::NTuple{N,Bool}
+    logpdfs::Array{Float64,N}
+end
+
+function column_emission(stardist_tables, statdist_tables, o::ObservedState{<:TKF92State{N}}) where {N}
+    state = o.state
+    present = Base.tail(column(state))
+    lengths = ntuple(d -> length(first(statdist_tables)[d]), N)
+    axis(values, d) = reshape(values, ntuple(k -> k == d ? length(values) : 1, N))
+    if state.link.ancestor
+        regime, transitions = state.regimes
+        regimes = ntuple(d -> present[d] ? destination(regime, transitions[d]) : 0, N)
+        shared = ntuple(d -> present[d] && transitions[d] isa Stay, N)
+        star = reshape(stardist_tables[regime][shared], ntuple(d -> shared[d] ? lengths[d] : 1, N))
+    else
+        regimes = ntuple(d -> present[d] ? inserted_regime(state.regimes, d) : 0, N)
+        shared = ntuple(_ -> false, N)
+        star = zeros(ntuple(_ -> 1, N))
+    end
+    independent = [axis(statdist_tables[regimes[d]][d], d) for d in findall(present) if !shared[d]]
+    return ColumnEmission(present, reduce((table, terms) -> table .+ terms, independent; init=star))
+end
+
+column_logpdf(e::ColumnEmission, positions) =
+    e.logpdfs[CartesianIndex(map((position, present) -> present ? position : 1, positions, e.present))]
+
+function column_logpdf(p::RegimeProcess, ts, sequences, o::ObservedState{<:TKF92State}, positions;
+                       quadrature_rule::QuadratureRule=Grid())
+    state = o.state
+    present = findall(Base.tail(column(state)))
+    sites = [sequences[d][positions[d]] for d in present]
+    if !state.link.ancestor
+        inserted = inserted_regime(state.regimes, only(present))
+        site = only(sites)
+        return coalesce(site.regime, inserted) == inserted ?
+            logpdf(coordinate_statdist(p, inserted), site.coordinates, Marginalise(quadrature_rule)) : -Inf
+    end
+    regime, transitions = state.regimes
+    present_transitions = Union{Stay,Jump}[transitions[d] for d in present]
+    all(coalesce(site.regime, destination(regime, transition)) == destination(regime, transition)
+        for (site, transition) in zip(sites, present_transitions)) || return -Inf
+    return logpdf(coordinate_stardist(p, ts[present], regime, present_transitions; quadrature_rule),
+                  [site.coordinates for site in sites])
+end
+
+function row_column_logpdf(q::RegimeStarQuadrature, alignment_path, row)
+    observed_path = filter(any ∘ column, [drop_row(state, row) for state in alignment_path])
+    positions = [Base.tail(position) for position in site_positions(observed_path)]
+    regime_column_at(state, position) = ((regime, descendants, transitions) = regime_column(state); (regime, descendants, transitions, [position[d] for d in descendants]))
+    row == 1 && return (state, k, i) -> column_logpdf(q, regime_column_at(state, positions[k])...)
+    d = row - 1
+    columns = [regime_column_at(state, position) for (state, position) in zip(observed_path, positions)]
+    others = [column_logpdf(q, column...) for column in columns]
+    stays = [stay_logpdfs(q, regime, columns, d) for regime in eachindex(q.quadratures)]
+    function row_logpdf(state, k, i)
+        column(state)[row] || return others[k]
+        regime, transitions = state.regimes
+        transition = transitions[d]
+        jump = q.statdist_logpdfs[destination(regime, transition)][d][i]
+        state.link.ancestor || return jump
+        return transition isa Stay ? stays[regime][k, i] : others[k] + jump
+    end
+    return row_logpdf
+end
+
 function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector;
                             quadrature_rule::QuadratureRule=Grid())
     p = sp.site_process

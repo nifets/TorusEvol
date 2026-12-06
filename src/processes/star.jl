@@ -56,13 +56,24 @@ struct StarQuadrature{W<:AbstractVector{<:Real}, L<:AbstractVector{<:AbstractMat
     transdist_logpdfs::L
 end
 
-function StarQuadrature(p::AbstractProcess, ts::AbstractVector{<:Real}, descendants::AbstractVector{<:AbstractVector}; quadrature_rule::QuadratureRule=Grid())
+function StarQuadrature(p::AbstractProcess, ts::AbstractVector{<:Real}, observations::AbstractVector{<:AbstractVector}; quadrature_rule::QuadratureRule=Grid())
     points, weights = quadrature(quadrature_rule, domain(p))
     nodes = collect(eachpoint(points))
     ancestor_weights = [w * pdf(statdist(p), node) for (node, w) in zip(nodes, weights)]
     marginalise = Marginalise(quadrature_rule)
     return StarQuadrature(ancestor_weights,
-        [transdist_logpdfs(p, t, nodes, observations, marginalise) for (t, observations) in zip(ts, descendants)])
+        [transdist_logpdfs(p, t, nodes, descendant_observations, marginalise) for (t, descendant_observations) in zip(ts, observations)])
+end
+
+node_logweights(q::StarQuadrature, descendants, observation_indices) =
+    reduce(+, (q.transdist_logpdfs[descendant][:, index] for (descendant, index) in zip(descendants, observation_indices));
+           init=log.(q.ancestor_weights))
+
+function stardist_logpdfs(q::StarQuadrature, node_logweights::AbstractMatrix, descendant)
+    logpdfs = q.transdist_logpdfs[descendant]
+    scale(values, dims) = replace(maximum(values; dims), -Inf => 0.0)
+    weight_scales, observation_scales = scale(node_logweights, 2), scale(logpdfs, 1)
+    return log.(exp.(node_logweights .- weight_scales) * exp.(logpdfs .- observation_scales)) .+ weight_scales .+ observation_scales
 end
 
 function stardist_logpdfs(q::StarQuadrature, descendants::AbstractVector{Int})

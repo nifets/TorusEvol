@@ -52,3 +52,22 @@ end
         @test get(before, value, 0.0) ≈ get(after, value, 0.0) atol=0.04
     end
 end
+
+@testitem "row_column_logpdf matches the reference column_logpdf" setup=[Common, RowConditionalSetup] begin
+    quadrature = TorusEvol.RegimeStarQuadrature(process, ts, sequences)
+    for _ in 1:20, row in (1, 3)
+        path = draw()
+        site_logpdf = TorusEvol.row_column_logpdf(quadrature, path, row)
+        constrained = TorusEvol.ConstrainedAlignmentHMM(tkf, process, ts, path, row)
+        positions = observed_positions(path, row)
+        observed_path = filter(state -> any(TorusEvol.column(state)), TorusEvol.drop_row.(path, row))
+        sites = row == 1 ? (0:0) : (1:length(sequences[2]))
+        for state in (c.state for c in constrained.states if c isa TorusEvol.ConstrainedState), k in 0:length(observed_path), i in sites
+            projection = TorusEvol.drop_row(state, row)
+            (any(TorusEvol.column(projection)) ? k > 0 && projection == observed_path[k] : row != 1) || continue
+            reference_positions = k == 0 ? (0, 0) : Base.tail(positions[k])
+            row == 1 || (reference_positions = Base.setindex(reference_positions, i, row - 1))
+            @test site_logpdf(state, k, i) ≈ descendant_logpdf(state, reference_positions) atol=1e-8
+        end
+    end
+end

@@ -20,7 +20,7 @@ end
 
 constrained_row(model::ConstrainedAlignmentHMM) = first(state.row for state in model.states if state isa ConstrainedState)
 
-function row_conditional!(table::AbstractArray{<:Real,3}, constrained::ConstrainedAlignmentHMM, alignment_path, site_logpdf)
+function row_conditional!(table::AbstractArray{<:Real,3}, constrained::ConstrainedAlignmentHMM, alignment_path, column_logpdf)
     row = constrained_row(constrained)
     model = marginal(constrained, (1, 2))
     states = [state isa ObservedState ? state.state.state : nothing for state in model.states]
@@ -29,11 +29,11 @@ function row_conditional!(table::AbstractArray{<:Real,3}, constrained::Constrain
     row_only = findall(projection -> projection !== nothing && !any(column(projection)), projections)
     groups = Dict(projection => findall(==(projection), projections) for projection in unique(observed_projections))
     possible_states_at = [[[1]; row_only], [[groups[projection]; row_only] for projection in observed_projections]...]
-    return AlignmentPosterior!(table, model, (s, (k, i)) -> site_logpdf(states[s], k, i),
+    return AlignmentPosterior!(table, model, (s, (k, i)) -> column_logpdf(states[s], k, i),
                                pos -> possible_states_at[first(Tuple(pos))])
 end
 
-row_conditional(constrained::ConstrainedAlignmentHMM, alignment_path, site_logpdf, sites::Integer) =
+row_conditional(constrained::ConstrainedAlignmentHMM, alignment_path, column_logpdf, sites::Integer) =
     row_conditional!(zeros(count(state -> any(column(drop_row(state, constrained_row(constrained)))), alignment_path) + 1,
                            sites + 1, count(state -> !silent(state, (1, 2)), constrained.states)),
-                     constrained, alignment_path, site_logpdf)
+                     constrained, alignment_path, column_logpdf)

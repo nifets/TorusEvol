@@ -133,6 +133,63 @@ statdist_logpdfs(p::RegimeProcess, sequence, regime::Integer; quadrature_rule::Q
     [coalesce(site.regime, regime) == regime ? logpdf(coordinate_statdist(p, regime), site.coordinates, Marginalise(quadrature_rule)) : -Inf
      for site in sequence]
 
+struct RegimeStarQuadrature{Q,P,S,L}
+    quadratures::Q       # [regime][coordinate]
+    pair_logpdfs::P      # (a, b) => [regime] L_a × L_b pulley tables
+    statdist_logpdfs::S  # [regime][descendant][position]
+    regime_logpdfs::L    # [regime][descendant][position]: 0 or -Inf from observed regimes
+end
+
+function RegimeStarQuadrature(p::RegimeProcess, ts, sequences; quadrature_rule::QuadratureRule=Grid())
+    pairs = [(a, b) for a in eachindex(sequences) for b in eachindex(sequences) if a < b]
+    return RegimeStarQuadrature(
+        [[StarQuadrature(process, ts, [[site.coordinates[c] for site in sequence] for sequence in sequences]; quadrature_rule)
+          for (c, process) in enumerate(processes)] for processes in p.regimes],
+        Dict(pair => [stardist_logpdfs(p, ts, sequences, regime, collect(pair); quadrature_rule) for regime in eachindex(p.regimes)] for pair in pairs),
+        [[statdist_logpdfs(p, sequence, regime; quadrature_rule) for sequence in sequences] for regime in eachindex(p.regimes)],
+        [[[coalesce(site.regime, regime) == regime ? 0.0 : -Inf for site in sequence] for sequence in sequences] for regime in eachindex(p.regimes)])
+end
+
+regime_logpdf(q::RegimeStarQuadrature, regime, descendants, transitions, positions) =
+    sum((transition isa Stay ? q.regime_logpdfs[regime][d][position] : q.statdist_logpdfs[destination(regime, transition)][d][position]
+         for (d, transition, position) in zip(descendants, transitions, positions)); init=0.0)
+
+staying(descendants, transitions, positions) =
+    (stays = findall(transition -> transition isa Stay, transitions); (descendants[stays], positions[stays]))
+
+function star_logpdf(q::RegimeStarQuadrature, regime, descendants, positions)
+    isempty(descendants) && return 0.0
+    length(descendants) == 1 && return q.statdist_logpdfs[regime][only(descendants)][only(positions)]
+    length(descendants) == 2 && return q.pair_logpdfs[Tuple(descendants)][regime][positions...]
+    return sum(logsumexp(node_logweights(quadrature, descendants, positions)) for quadrature in q.quadratures[regime])
+end
+
+column_logpdf(q::RegimeStarQuadrature, regime, descendants, transitions, positions) =
+    star_logpdf(q, regime, staying(descendants, transitions, positions)...) + regime_logpdf(q, regime, descendants, transitions, positions)
+
+function stay_logpdfs(q::RegimeStarQuadrature, regime, columns, descendant)
+    table = fill(-Inf, length(columns), length(q.regime_logpdfs[regime][descendant]))
+    stays = [staying(Base.tail(column)...) for column in columns]
+    groups = Dict{Any,Vector{Int}}()
+    for (k, (descendants, _)) in enumerate(stays)
+        first(columns[k]) == regime || continue
+        push!(get!(groups, length(descendants) <= 1 ? Tuple(descendants) : :quadrature, Int[]), k)
+    end
+    for (group, ks) in groups
+        table[ks, :] .= if group == ()
+            q.statdist_logpdfs[regime][descendant]'
+        elseif group == :quadrature
+            sum(stardist_logpdfs(quadrature, stack((node_logweights(quadrature, stays[k]...) for k in ks); dims=1), descendant)
+                for quadrature in q.quadratures[regime])
+        else
+            other, other_positions = only(group), [only(last(stays[k])) for k in ks]
+            other < descendant ? q.pair_logpdfs[(other, descendant)][regime][other_positions, :] :
+                                 permutedims(q.pair_logpdfs[(descendant, other)][regime][:, other_positions])
+        end
+    end
+    return table .+ [regime_logpdf(q, column...) for column in columns] .+ q.regime_logpdfs[regime][descendant]'
+end
+
 struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:AbstractVector{<:Union{Stay,Jump}},R<:QuadratureRule} <: Distribution{StarVariate,ValueSupport}
     process::P
     ts::T
