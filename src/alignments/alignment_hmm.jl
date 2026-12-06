@@ -27,7 +27,7 @@ function AlignmentHMM(states::AbstractVector{S}, p_start::AbstractVector{<:Real}
     full = [0 p_start' p_empty
             zeros(n) transitions p_end
             0 zeros(n)' 1]
-    all(≥(0), full) || throw(ArgumentError("transition probabilities must be nonnegative"))
+    all(≥(-eps()), full) || throw(ArgumentError("transition probabilities must be nonnegative"))
     all(≈(1), sum(full; dims=2)) || throw(ArgumentError("transition probabilities must sum to 1 per state"))
     return AlignmentHMM{S,eltype(full)}(Union{Start,S,End}[Start(); states; End()], full)
 end

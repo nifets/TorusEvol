@@ -10,17 +10,17 @@ TKF91(λ::Real, μ::Real) = TKF91(promote(λ, μ)...)
 
 length_statdist(tkf::TKF91) = Geometric(1 - tkf.λ / tkf.μ)
 
-function fragment_probabilities(tkf::TKF91, t)
+function fragment_logprobabilities(tkf::TKF91, t)
     (; λ, μ) = tkf
-    # α = ℙ[link survives for time t]
-    α = @. exp(-μ * t)
-    # β = ℙ[surviving link gives at least one birth in time t]
-    β = @. λ * -expm1((λ - μ) * t) / (μ - λ * exp((λ - μ) * t))
-    # γ = ℙ[dying link gives at least one birth in time t]
-    γ = @. ifelse(μ * t > 1e-5,
-        exp((λ - μ) * t) * (λ * expm1(-μ * t) - μ * expm1(-λ * t)) / ((μ - λ * exp((λ - μ) * t)) * -expm1(-μ * t)),
-        λ * t / 2 - λ * t^2 * (2λ + 5μ) / 12)
-    return (; α, β, γ)
+    # lα = log ℙ[link survives for time t]
+    lα = @. -μ * t
+    # lβ = log ℙ[surviving link gives at least one birth in time t]
+    lβ = @. log(λ) - log(μ) + log1mexp((λ - μ) * t) - log1mexp(log(λ) - log(μ) + (λ - μ) * t)
+    # lγ = log ℙ[dying link gives at least one birth in time t]
+    lγ = (t -> μ * t > 1e-5 ?
+        (λ - μ) * t + log(λ * expm1(-μ * t) - μ * expm1(-λ * t)) - log(μ) - log1mexp(log(λ) - log(μ) + (λ - μ) * t) - log1mexp(-μ * t) :
+        log(λ * t / 2 - λ * t^2 * (2λ + 5μ) / 12)).(t)
+    return (; lα, lβ, lγ)
 end
 
 struct TKF91State{D} <: AlignmentState
@@ -39,31 +39,31 @@ insertion_branch(state::TKF91State) = state.ancestor ? 0 : findfirst(state.desce
 # are sorted by branch index
 pending_matches(matched::NTuple{D, Bool}, branch) where {D} = ntuple(k -> k > branch && matched[k], D)
 
-match_probability(matched, αs) = prod((m ? a : 1 - a for (m,a) in zip(matched, αs)); init=1.0)
+match_logprobability(matched, lαs) = sum((m ? la : log1mexp(la) for (m, la) in zip(matched, lαs)); init=0.0)
 
-# probability that the next event on a branch is an insertion
+# log probability that the next event on a branch is an insertion
 # if the current fragment is an insertion or a match, the next one is one with prob β
 # if the current fragment is a deletion, the next one is an insertion with prob γ
-insertion_probabilities(state::TKF91State, βs, γs) =
-    [branch == insertion_branch(state) || state.matched[branch] ? βs[branch] : γs[branch] for branch in eachindex(βs)]
+insertion_logprobabilities(state::TKF91State, lβs, lγs) =
+    [branch == insertion_branch(state) || state.matched[branch] ? lβs[branch] : lγs[branch] for branch in eachindex(lβs)]
 
-# probability of transitioning from a fragment with start column `from`
+# log probability of transitioning from a fragment with start column `from`
 # to a fragment with start column `to`
-function next_probability(from::TKF91State, to::TKF91State, tkf::TKF91, βs, γs)
-    insertions = insertion_probabilities(from, βs, γs)
+function next_logprobability(from::TKF91State, to::TKF91State, tkf::TKF91, lβs, lγs)
+    insertions = insertion_logprobabilities(from, lβs, lγs)
     first_branch = max(insertion_branch(from), 1)
     # no insertions && new ancestral fragment gets spawned
-    to.ancestor && return prod(1 .- insertions[first_branch:end]) * tkf.λ / tkf.μ
+    to.ancestor && return sum(log1mexp, insertions[first_branch:end]; init=0.0) + log(tkf.λ) - log(tkf.μ)
 
     branch = insertion_branch(to)
-    (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return zero(eltype(insertions))
+    (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return oftype(first(insertions), -Inf)
     # no insertions before `branch` and insertion at `branch`
-    return prod(1 .- insertions[first_branch:branch-1]) * insertions[branch]
+    return sum(log1mexp, insertions[first_branch:branch-1]; init=0.0) + insertions[branch]
 end
 
 # no insertions and no fragment spawning
-end_probability(from::TKF91State, tkf::TKF91, βs, γs) =
-    prod(1 .- insertion_probabilities(from, βs, γs)[max(insertion_branch(from), 1):end]) * (1 - tkf.λ / tkf.μ)
+end_logprobability(from::TKF91State, tkf::TKF91, lβs, lγs) =
+    sum(log1mexp, insertion_logprobabilities(from, lβs, lγs)[max(insertion_branch(from), 1):end]; init=0.0) + log1mexp(log(tkf.λ) - log(tkf.μ))
 
 function drop_row(link::TKF91State{D}, row) where {D}
     row == 1 && return TKF91State(false, link.descendants, ntuple(_ -> false, D))
@@ -102,12 +102,12 @@ function link_states(D)
 end
 
 function transition_probability(tkf::TKF91, ts, from::TKF91State, to::TKF91State)
-    (; α, β, γ) = fragment_probabilities(tkf, ts)
-    return next_probability(from, to, tkf, β, γ) * (to.ancestor ? match_probability(to.matched, α) : 1.0)
+    (; lα, lβ, lγ) = fragment_logprobabilities(tkf, ts)
+    return exp(next_logprobability(from, to, tkf, lβ, lγ) + (to.ancestor ? match_logprobability(to.matched, lα) : 0.0))
 end
 function transition_probability(tkf::TKF91, ts, from::TKF91State, ::End)
-    (; β, γ) = fragment_probabilities(tkf, ts)
-    return end_probability(from, tkf, β, γ)
+    (; lβ, lγ) = fragment_logprobabilities(tkf, ts)
+    return exp(end_logprobability(from, tkf, lβ, lγ))
 end
 transition_probability(tkf::TKF91, ts, ::Start, to) = transition_probability(tkf, ts, immortal_link(length(ts)), to)
 

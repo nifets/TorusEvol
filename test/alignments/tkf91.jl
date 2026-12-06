@@ -1,14 +1,14 @@
 @testitem "TKF91 γ series is continuous" setup=[Common] begin
     tkf = TKF91(λ=1.0, μ=1.1)
     threshold = 1e-5 / tkf.μ
-    below, above = TorusEvol.fragment_probabilities(tkf, [threshold * (1 - 1e-9), threshold * (1 + 1e-9)]).γ
-    @test below ≈ above rtol=1e-6
+    below, above = TorusEvol.fragment_logprobabilities(tkf, [threshold * (1 - 1e-9), threshold * (1 + 1e-9)]).lγ
+    @test exp(below) ≈ exp(above) rtol=1e-6
 end
 
 @testitem "TKF91 fragment probabilities are valid when the insertion rate is far below or close to the deletion rate" setup=[Common] begin
     for μ in (1e-4, 1.0, 1e3), κ in (1e-8, 1 - 1e-8)
-        (; β, γ) = TorusEvol.fragment_probabilities(TKF91(λ=κ * μ, μ=μ), [0.3, 0.8])
-        @test all(p -> 0 <= p <= 1, [β; γ])
+        (; lβ, lγ) = TorusEvol.fragment_logprobabilities(TKF91(λ=κ * μ, μ=μ), [0.3, 0.8])
+        @test all(<=(0), [lβ; lγ])
     end
 end
 
