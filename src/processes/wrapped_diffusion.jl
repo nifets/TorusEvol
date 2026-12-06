@@ -185,23 +185,28 @@ end
 Distributions._logpdf(d::WrappedDiffusionTransition, x::AbstractVector{<: Real}) =
     logsumexp(logpdf.(d.driftdists, Ref(cmod(x))) .+ d.logweights)
 
-function Distributions._logpdf!(r::AbstractArray{<:Real}, d::WrappedDiffusionTransition, X::AbstractVecOrMat{<:Real})
-    drift = first(d.driftdists)
-    lower = cholesky(unwrapped(drift).Σ).L
-    whitened_lattice = lower \ lattice(drift)
+function winding_exponents(lower, means, shifts, logweights)
+    whitened_lattice = lower \ shifts
     lattice_norms = sum(abs2, whitened_lattice; dims=1)
-    means = stack(mean.(d.driftdists))
     whitened = similar(means)
-    cross = zeros(promote_type(eltype(means), eltype(whitened_lattice)), size(means, 2), size(whitened_lattice, 2))
-    exponents = similar(cross)
+    cross = zeros(promote_type(eltype(means), eltype(whitened_lattice)), size(means, 2), size(shifts, 2))
     norms = similar(cross, size(means, 2))
-    normaliser = (size(X, 1) * log(2π) + logdet(unwrapped(drift).Σ)) / 2
-    for (i, x) in enumerate(eachcol(X))
+    exponents = similar(cross)
+    return function (x)
         ldiv!(lower, whitened .= cmod.(x .- means))
         mul!(cross, whitened', whitened_lattice)
         map!(column -> sum(abs2, column), norms, eachcol(whitened))
-        exponents .= d.logweights .- (norms .+ 2 .* cross .+ lattice_norms) ./ 2
-        r[i] = logsumexp(exponents) - normaliser
+        return exponents .= logweights .- (norms .+ 2 .* cross .+ lattice_norms) ./ 2
+    end
+end
+
+function Distributions._logpdf!(r::AbstractArray{<:Real}, d::WrappedDiffusionTransition, X::AbstractVecOrMat{<:Real})
+    drift = first(d.driftdists)
+    Σ = unwrapped(drift).Σ
+    exponents = winding_exponents(cholesky(Σ).L, stack(mean.(d.driftdists)), lattice(drift), d.logweights)
+    normaliser = (size(X, 1) * log(2π) + logdet(Σ)) / 2
+    for (i, x) in enumerate(eachcol(X))
+        r[i] = logsumexp(exponents(x)) - normaliser
     end
     return r
 end

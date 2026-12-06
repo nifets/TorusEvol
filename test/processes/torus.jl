@@ -29,6 +29,14 @@ end
     @test gradient(f, AutoForwardDiff(), θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
 end
 
+@testitem "WrappedDiffusion batched transition logpdf is differentiable in the diffusion parameters and time" setup=[Common] begin
+    using DifferentiationInterface, ForwardDiff, FiniteDifferences
+    X = [3.0 -3.1 0.2; -2.9 3.05 -1.0]
+    f(θ) = sum(logpdf(transdist(WrappedDiffusion(θ[1:7]...), θ[8], [3.1, -3.0]), X))
+    θ = [-1.5, 1.0, 1.4, 1.6, 0.8, 0.8, 0.3, 0.7]
+    @test gradient(f, AutoForwardDiff(), θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+end
+
 @testitem "WrappedDiffusion transition density near the ±π boundary matches a sum over windings" setup=[Common] begin
     process = WrappedDiffusion(-1.5, 1.0, 1.4, 1.6, 0.8, 0.8, 0.0)
     windings = [2π .* [a, b] for a in -6:6, b in -6:6]
