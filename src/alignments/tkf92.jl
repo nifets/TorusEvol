@@ -57,6 +57,21 @@ function fragment_regime_logpdf(p::RegimeProcess, column::Tuple, regimes, ts)
                for (present, t, transition) in zip(descs, ts, transitions) if present; init=0.0)
 end
 
+replace_transition(::Nothing, branch, transition) = nothing
+replace_transition((regime, transitions), branch, transition) = (regime, Base.setindex(transitions, transition, branch))
+
+replace_descendant(state::TKF92State, branch, present, matched, transition) =
+    TKF92State(replace_descendant(state.link, branch, present, matched), replace_transition(state.regimes, branch, transition))
+
+insertion_regimes(::Nothing, D, branch) = nothing
+insertion_regimes(jump::Jump, D, branch) = (0, ntuple(k -> k == branch ? jump : nothing, D))
+
+insertion_state(matched, branch, jump) =
+    TKF92State(insertion_state(matched, branch), insertion_regimes(jump, length(matched), branch))
+
+remove_descendant(path, branch) =
+    [replace_descendant(state, branch, false, false, nothing) for state in path if insertion_branch(state.link) != branch]
+
 ancestral_regime((ancestor, transitions)) = ancestor
 branch_transition((ancestor, transitions), branch) = transitions[branch]
 inserted_regime((ancestor, transitions), branch) = transitions[branch].destination

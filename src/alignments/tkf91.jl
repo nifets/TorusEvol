@@ -64,6 +64,12 @@ end
 end_probability(from::TKF91State, tkf::TKF91, βs, γs) =
     prod(1 .- insertion_probabilities(from, βs, γs)[max(insertion_branch(from), 1):end]) * (1 - tkf.λ / tkf.μ)
 
+replace_descendant(state::TKF91State, branch, present, matched) =
+    TKF91State(state.ancestor, Base.setindex(state.descendants, present, branch), Base.setindex(state.matched, matched, branch))
+
+insertion_state(matched::NTuple{D,Bool}, branch) where {D} =
+    TKF91State(false, ntuple(k -> k == branch, D), pending_matches(matched, branch))
+
 immortal_link(D) = TKF91State(true, ntuple(_ -> true, D), ntuple(_ -> true, D))
 
 function link_states(D)
