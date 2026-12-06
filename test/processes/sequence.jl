@@ -77,7 +77,7 @@ end
 end
 
 @testitem "SequenceProcess stardist logpdf is differentiable in the site parameters" setup=[Common] begin
-    using ForwardDiff, FiniteDifferences
+    using DifferentiationInterface, ForwardDiff, FiniteDifferences
     function star(θ)
         t₁, t₂, reset, μ_𝜙, σ_𝜙 = θ
         regimes = RegimeProcess(switching_regimes([0.6, 0.4], 0.7),
@@ -88,5 +88,23 @@ end
     θ = [0.3, 0.8, 0.5, -1.1, 0.6]
     descendants = first(filter(sequences -> all(3 .<= length.(sequences) .<= 8), [rand(star(θ)) for _ in 1:100]))
     f(θ) = logpdf(star(θ), descendants)
-    @test ForwardDiff.gradient(f, θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+    @test gradient(f, AutoForwardDiff(), θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+end
+
+@testitem "SequenceProcess log evidence rrule matches finite differences" setup=[Common] begin
+    using Zygote, FiniteDifferences
+    regimes = RegimeProcess(switching_regimes([0.6, 0.4], 0.7),
+                            [(substitution_process(:WAG), ResettingProcess(WrappedDiffusion(-1.1, -0.7, 0.6, 0.6, 1.0, 1.0, 0.3), 0.5)),
+                             (substitution_process(:LG), ResettingProcess(WrappedDiffusion(-2.1, 2.3, 0.7, 0.7, 1.0, 1.0, -0.3), 0.5))])
+    process = SequenceProcess(TKF92(λ=0.5, μ=0.6, r=0.4), regimes)
+    ts = [0.3, 0.8]
+    descendants = first(filter(sequences -> all(3 .<= length.(sequences) .<= 8), [rand(stardist(process, ts)) for _ in 1:100]))
+    model = TorusEvol.marginal(TorusEvol.AlignmentHMM(process.indel_model, regimes, ts), (2, 3))
+    columns = TorusEvol.column_emissions(process, ts, descendants, model; quadrature_rule=Grid(20)).columns
+    emissions(θ) = TorusEvol.RegimeColumnEmissions([TorusEvol.RegimeColumnEmission(column.stayed, column.stardist_logpdfs .+ θ[1],
+                                                    [(d, logpdfs .+ θ[2]) for (d, logpdfs) in column.statdist_logpdfs])
+                                                   for column in columns])
+    f(θ) = TorusEvol.log_evidence(model, emissions(θ), Tuple(length.(descendants)))
+    θ = [0.0, 0.0]
+    @test only(Zygote.gradient(f, θ)) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
 end

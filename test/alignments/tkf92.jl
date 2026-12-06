@@ -34,12 +34,12 @@ end
 end
 
 @testitem "TKF92 path logpdf is differentiable in the indel parameters" setup=[Common] begin
-    using ForwardDiff, FiniteDifferences
+    using DifferentiationInterface, ForwardDiff, FiniteDifferences
     model(θ) = AlignmentHMM(TKF92(θ[1], θ[2], θ[3]),
                             RegimeProcess(switching_regimes([0.6, 0.4], θ[6]), [(substitution_process(:WAG),), (substitution_process(:LG),)]),
                             θ[4:5])
     θ = [0.5, 0.6, 0.4, 0.3, 0.8, 0.7]
     path = first(filter(path -> length(path) >= 5, [rand(model(θ)) for _ in 1:100]))
     f(θ) = logpdf(model(θ), path)
-    @test ForwardDiff.gradient(f, θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+    @test gradient(f, AutoForwardDiff(), θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
 end

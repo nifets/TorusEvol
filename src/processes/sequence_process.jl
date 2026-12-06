@@ -84,7 +84,7 @@ rand_with_alignment(d::StarDistribution{<:SequenceProcess}) = rand_with_alignmen
 
 Base.rand(rng::AbstractRNG, d::StarDistribution{<:SequenceProcess}) = rand_with_alignment(rng, d).descendants
 
-struct ColumnEmission{N,T<:Real}
+struct RegimeColumnEmission{N,T<:Real}
     stayed::NTuple{N,Bool} # descendants whose site didn't get reset
     stardist_logpdfs::Array{T,N}
     statdist_logpdfs::Vector{Tuple{Int,Vector{T}}}
@@ -106,12 +106,20 @@ function column_emission(stardist_tables, statdist_tables, o::ObservedState{<:TK
     end
     statdist_logpdfs = [(d, statdist_tables[regimes[d]][d]) for d in findall(present) if !stayed[d]]
     T = promote_type(eltype(stardist_logpdfs), (eltype(logpdfs) for (_, logpdfs) in statdist_logpdfs)...)
-    return ColumnEmission(stayed, convert(Array{T,N}, stardist_logpdfs), Tuple{Int,Vector{T}}[statdist_logpdfs...])
+    return RegimeColumnEmission(stayed, convert(Array{T,N}, stardist_logpdfs), Tuple{Int,Vector{T}}[statdist_logpdfs...])
 end
 
-column_logpdf(e::ColumnEmission, positions) =
-    sum(logpdfs[positions[d]] for (d, logpdfs) in e.statdist_logpdfs;
-        init=e.stardist_logpdfs[CartesianIndex(map((position, stayed) -> stayed ? position : 1, positions, e.stayed))])
+struct RegimeColumnEmissions{T,E<:RegimeColumnEmission{<:Any,T}} <: ColumnEmissions{T}
+    columns::Vector{E}
+end
+RegimeColumnEmissions(columns::Vector{E}) where {N,T,E<:RegimeColumnEmission{N,T}} = RegimeColumnEmissions{T,E}(columns)
+
+(emissions::RegimeColumnEmissions)(s, positions) = column_logpdf(emissions.columns[s - 1], positions)
+
+stardist_index(e::RegimeColumnEmission, positions) = CartesianIndex(map((position, stayed) -> stayed ? position : 1, positions, e.stayed))
+
+column_logpdf(e::RegimeColumnEmission, positions) =
+    sum(logpdfs[positions[d]] for (d, logpdfs) in e.statdist_logpdfs; init=e.stardist_logpdfs[stardist_index(e, positions)])
 
 function column_logpdf(p::RegimeProcess, ts, sequences, o::ObservedState{<:TKF92State}, positions;
                        quadrature_rule::QuadratureRule=Grid())
@@ -151,20 +159,28 @@ function row_column_logpdf(q::RegimeStarQuadrature, alignment_path, row)
     end
 end
 
-function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector;
-                            quadrature_rule::QuadratureRule=Grid())
+function column_emissions(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector, model::AlignmentHMM;
+                          quadrature_rule::QuadratureRule=Grid())
     p = sp.site_process
     N = length(ts)
-    model = marginal(AlignmentHMM(sp.indel_model, p, ts), ntuple(d -> d + 1, N))
     stardist_tables = [Dict(stayed => stardist_logpdfs(p, ts, sequences, regime, findall(stayed); quadrature_rule)
-                               for stayed in Iterators.product(ntuple(_ -> (false, true), N)...))
-                          for regime in eachindex(p.regimes)]
+                            for stayed in Iterators.product(ntuple(_ -> (false, true), N)...))
+                       for regime in eachindex(p.regimes)]
     statdist_tables = [[statdist_logpdfs(p, sequence, regime; quadrature_rule) for sequence in sequences] for regime in eachindex(p.regimes)]
-    emissions = [column_emission(stardist_tables, statdist_tables, state) for state in model.states[2:end-1]]
-    observed_column_logpdf(s, positions) = column_logpdf(emissions[s - 1], positions)
-    T = promote_type(eltype(model.transitions), (eltype(emission.stardist_logpdfs) for emission in emissions)...)
-    return AlignmentPosterior!(zeros(T, (length.(sequences) .+ 1)..., length(model.states)), model, observed_column_logpdf)
+    T = promote_type(eltype(model.transitions), (eltype(table) for tables in stardist_tables for table in values(tables))...,
+                     (eltype(table) for tables in statdist_tables for table in tables)...)
+    stardist_tables = [Dict(stayed => AbstractArray{T}(table) for (stayed, table) in tables) for tables in stardist_tables]
+    statdist_tables = [[convert(Vector{T}, table) for table in tables] for tables in statdist_tables]
+    return RegimeColumnEmissions([column_emission(stardist_tables, statdist_tables, state) for state in model.states[2:end-1]])
 end
 
-Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector{<:RegimeSequence}) =
-    AlignmentPosterior(d.process, d.ts, descendants; d.quadrature_rule).log_evidence
+function AlignmentPosterior(sp::SequenceProcess, ts::AbstractVector{<:Real}, sequences::AbstractVector;
+                            quadrature_rule::QuadratureRule=Grid())
+    model = marginal(AlignmentHMM(sp.indel_model, sp.site_process, ts), ntuple(d -> d + 1, length(ts)))
+    return AlignmentPosterior(model, column_emissions(sp, ts, sequences, model; quadrature_rule), Tuple(length.(sequences)))
+end
+
+function Distributions.logpdf(d::StarDistribution{<:SequenceProcess}, descendants::AbstractVector{<:RegimeSequence})
+    model = marginal(AlignmentHMM(d.process.indel_model, d.process.site_process, d.ts), ntuple(k -> k + 1, length(d.ts)))
+    return log_evidence(model, column_emissions(d.process, d.ts, descendants, model; d.quadrature_rule), Tuple(length.(descendants)))
+end

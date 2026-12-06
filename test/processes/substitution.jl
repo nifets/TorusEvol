@@ -14,8 +14,8 @@ end
 end
 
 @testitem "substitution process transdist logpdf is differentiable in the rate" setup=[Common] begin
-    using ForwardDiff, FiniteDifferences
+    using DifferentiationInterface, ForwardDiff, FiniteDifferences
     f(θ) = logpdf(transdist(substitution_process(:WAG; r=θ[1]), 0.4, 3), 5)
     θ = [1.3]
-    @test ForwardDiff.gradient(f, θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+    @test gradient(f, AutoForwardDiff(), θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
 end

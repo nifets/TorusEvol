@@ -21,11 +21,15 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 Bijectors = "76274a88-744f-5084-9051-94815aaf08c4"
 Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
 ProteinChains = "b8e8f2a5-48d3-44f1-ba0d-c71cb7726ff8"
+ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+ChainRulesCore = "d360d2e6-b24c-11e9-a2a3-2a2ae2dbcce4"
 
 [extensions]
 TorusEvolBijectorsExt = "Bijectors"
 TorusEvolMakieExt = "Makie"
 TorusEvolProteinChainsExt = "ProteinChains"
+TorusEvolForwardDiffExt = "ForwardDiff"
+TorusEvolChainRulesCoreExt = "ChainRulesCore"
 
 [compat]
 BioStructures = "4.7.3"

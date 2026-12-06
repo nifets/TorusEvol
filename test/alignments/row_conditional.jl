@@ -73,7 +73,7 @@ end
 end
 
 @testitem "row_column_logpdf is differentiable in the site parameters" setup=[Common] begin
-    using ForwardDiff, FiniteDifferences
+    using DifferentiationInterface, ForwardDiff, FiniteDifferences
     function regimes(θ)
         reset, μ_𝜙, σ_𝜙 = θ[4:6]
         return RegimeProcess(switching_regimes([0.6, 0.4], 0.7),
@@ -90,5 +90,5 @@ end
         column_logpdf = TorusEvol.row_column_logpdf(quadrature, alignment_path, 2)
         return sum(filter(isfinite, [column_logpdf(state, k, i) for (k, state) in enumerate(observed_path) for i in eachindex(descendants[1])]))
     end
-    @test ForwardDiff.gradient(f, θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
+    @test gradient(f, AutoForwardDiff(), θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
 end
