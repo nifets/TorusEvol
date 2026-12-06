@@ -73,7 +73,9 @@ function AlignmentPosterior!(table::AbstractArray{<:Real}, model::AlignmentHMM, 
             shift = maximum(previous)
             isfinite(shift) || continue
             mul!(sums, transitions, scaled .= exp.(previous .- shift))
-            table[pos, states] .= log.(sums) .+ shift .+ lp_column.(states, Ref(pos))
+            for (k, s) in enumerate(states)
+                table[pos, s] = log(sums[k]) + shift + lp_column(s, pos)
+            end
         end
     end
     return AlignmentPosterior(model, table, table[last(lattice), length(model.states)])
