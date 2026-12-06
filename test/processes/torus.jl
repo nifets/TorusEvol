@@ -11,7 +11,7 @@ end
 @testitem "WrappedDiffusion drift and covariance" setup=[Common] begin
     for process in (WrappedDiffusion(0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.5),
                     WrappedDiffusion(0.5, -1.0, 1.0, 3.0, 1.0, 2.0, 0.5))
-        for t in (0.01, 0.5, 3.0)
+        for t in (0.01, 0.5, 3.0, 1e4)
             @test TorusEvol.drift_coefficient(process, t) ≈ exp(-t * process.A)
         end
         @test Matrix(process.statcov) ≈ 0.5 * inv(process.A) * Matrix(process.Σ)

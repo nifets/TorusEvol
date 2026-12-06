@@ -43,3 +43,21 @@ end
     f(θ) = logpdf(model(θ), path)
     @test gradient(f, AutoForwardDiff(), θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
 end
+
+@testitem "TKF92 path logpdf gradient is finite at a branch length where a regime cannot jump back to itself" setup=[Common] begin
+    using DifferentiationInterface, ForwardDiff
+    model(θ) = AlignmentHMM(TKF92(θ[1], θ[2], θ[3]),
+                            RegimeProcess(switching_regimes([0.6, 0.4], θ[6]), [(substitution_process(:WAG),), (substitution_process(:LG),)]),
+                            θ[4:5])
+    θ = [0.5, 0.6, 0.4, 1e-8, 0.8, 0.7]
+    path = first(filter(path -> length(path) >= 5, [rand(model(θ)) for _ in 1:100]))
+    @test all(isfinite, gradient(θ -> logpdf(model(θ), path), AutoForwardDiff(), θ))
+end
+
+@testitem "TKF92 path logpdf is -Inf for a path through a regime transition the model excludes" setup=[Common] begin
+    sites = [(substitution_process(:WAG),), (substitution_process(:LG),)]
+    switching = AlignmentHMM(TKF92(0.5, 0.6, 0.4), RegimeProcess(switching_regimes([0.6, 0.4], 0.7), sites), [0.3, 0.8])
+    frozen = AlignmentHMM(TKF92(0.5, 0.6, 0.4), RegimeProcess(frozen_regimes([0.6, 0.4]), sites), [0.3, 0.8])
+    path = first(filter(path -> any(state -> state.link.ancestor && any(t -> t isa TorusEvol.Jump, state.regimes[2]), path), [rand(switching) for _ in 1:1000]))
+    @test logpdf(frozen, path) == -Inf
+end

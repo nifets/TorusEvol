@@ -44,6 +44,7 @@ end
 
 function Distributions.logpdf(model::AlignmentHMM, path::AbstractVector{<:AlignmentState})
     index = Dict(state => s for (s, state) in enumerate(model.states))
+    all(state -> haskey(index, state), path) || return -Inf
     indices = [1; [index[state] for state in path]; length(model.states)]
     return sum(log(model.transitions[from, to]) for (from, to) in zip(indices[1:end-1], indices[2:end]))
 end

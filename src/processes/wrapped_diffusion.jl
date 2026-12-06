@@ -108,15 +108,16 @@ function drift_coefficient_2d(A, t)
     r = tr(A) / 2
     q² = r^2 - det(A)
     q² < 0 && return exp(-t * A)
-    c, s = cosh_and_sinhc(q², t)
-    return exp(-r * t) * ((c + r * s) * I - s * A)
+    c, s = damped_cosh_and_sinhc(r, q², t)
+    return (c + r * s) * I - s * A
 end
 
-function cosh_and_sinhc(q², t)
+function damped_cosh_and_sinhc(r, q², t)
     x = q² * t^2
-    abs(x) < 1e-6 && return (1 + x / 2 + x^2 / 24, t * (1 + x / 6 + x^2 / 120))
+    abs(x) < 1e-6 && return exp(-r * t) .* (1 + x / 2 + x^2 / 24, t * (1 + x / 6 + x^2 / 120))
     q = sqrt(q²)
-    return (cosh(q * t), sinh(q * t) / q)
+    decay = exp((q - r) * t)
+    return (decay * (1 + exp(-2q * t)) / 2, -decay * expm1(-2q * t) / (2q))
 end
 
 function drift(p::WrappedDiffusion, x::AbstractVector{<:Real})
