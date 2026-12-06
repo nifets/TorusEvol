@@ -126,7 +126,7 @@ function stardist_logpdfs(p::RegimeProcess, ts::AbstractVector{<:Real}, sequence
     star = sum(stardist_logpdfs(stardist(process, ts[descendants]; quadrature_rule), [[site.coordinates[c] for site in sequences[d]] for d in descendants])
                for (c, process) in enumerate(p.regimes[regime]))
     pinned = [axis([coalesce(site.regime, regime) == regime ? 0.0 : -Inf for site in sequences[d]], k) for (k, d) in enumerate(descendants)]
-    return reduce((table, terms) -> table .+ terms, pinned; init=star)
+    return isempty(pinned) ? star : broadcast(+, star, pinned...)
 end
 
 function statdist_logpdfs(p::RegimeProcess, sequence, regime::Integer; quadrature_rule::QuadratureRule=Grid())

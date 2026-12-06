@@ -194,11 +194,13 @@ function Distributions._logpdf!(r::AbstractArray{<:Real}, d::WrappedDiffusionTra
     whitened = similar(means)
     cross = zeros(promote_type(eltype(means), eltype(whitened_lattice)), size(means, 2), size(whitened_lattice, 2))
     exponents = similar(cross)
+    norms = similar(cross, size(means, 2))
     normaliser = (size(X, 1) * log(2π) + logdet(unwrapped(drift).Σ)) / 2
     for (i, x) in enumerate(eachcol(X))
         ldiv!(lower, whitened .= cmod.(x .- means))
         mul!(cross, whitened', whitened_lattice)
-        exponents .= d.logweights .- (sum(abs2, whitened; dims=1)' .+ 2 .* cross .+ lattice_norms) ./ 2
+        map!(column -> sum(abs2, column), norms, eachcol(whitened))
+        exponents .= d.logweights .- (norms .+ 2 .* cross .+ lattice_norms) ./ 2
         r[i] = logsumexp(exponents) - normaliser
     end
     return r

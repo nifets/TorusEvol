@@ -49,7 +49,7 @@ function transdist_logpdfs(p::AbstractProcess, t::Real, nodes::AbstractVector, o
     T = typeof(logpdf(transdist(p, t, first(nodes)), first(nodes)))
     isempty(observations) && return zeros(T, length(nodes), 0)
     logpdfs = jointlogpdf!(zeros(T, length(observations), length(nodes)), p, t, stack(observations), stack(nodes))
-    return permutedims(logpdfs .- [logpdf(statdist(p), node) for node in nodes]')
+    return permutedims(logpdfs .-= [logpdf(statdist(p), node) for node in nodes]')
 end
 
 struct StarQuadrature{W<:AbstractVector{<:Real}, L<:AbstractVector{<:AbstractMatrix{<:Real}}}
