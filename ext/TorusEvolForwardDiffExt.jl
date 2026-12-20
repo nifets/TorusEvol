@@ -25,10 +25,10 @@ function Distributions._logpdf!(r::AbstractArray{<:Dual{T}}, d::WrappedDiffusion
     value_exponents = winding_exponents(LowerTriangular(value.(parent(lower))), value.(means), shifts, value.(d.logweights))
     normaliser = (size(X, 1) * log(2π) + logdet(Σ)) / 2
     whitened_lattice = lower \ shifts
-    whitened = similar(means)
+    whitened = similar(means, promote_type(eltype(means), eltype(X)))
     exponent(m, l) = d.logweights[m] - sum(k -> abs2(whitened[k, m] + whitened_lattice[k, l]), axes(whitened, 1)) / 2
     for (i, x) in enumerate(eachcol(X))
-        exponents = value_exponents(x)
+        exponents = value_exponents(value.(x))
         log_density = logsumexp(exponents)
         ldiv!(lower, whitened .= cmod.(x .- means))
         score = sum(exp(e - log_density) * exponent(Tuple(index)...)
