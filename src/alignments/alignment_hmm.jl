@@ -86,21 +86,33 @@ end
 function AlignmentPosterior!(table::AbstractArray{<:Real}, model::AlignmentHMM, column_logpdf, possible_states)
     lattice = CartesianIndices(size(table)[1:end-1])
     origin = first(lattice)
-    logtransitions = log.(model.transitions)
     offsets = [predecessor(origin, state) - origin for state in model.states]
-    function incoming(pos, s)
-        total = -Inf
+    scaled = similar(table)
+    shifts = similar(table, size(lattice))
+    function scale!(pos)
+        shift = maximum(source -> table[pos, source], possible_states(pos); init=oftype(first(table), -Inf))
+        shifts[pos] = shift
         for source in possible_states(pos)
-            total = logaddexp(total, table[pos, source] + logtransitions[source, s])
+            scaled[pos, source] = isfinite(shift) ? exp(table[pos, source] - shift) : zero(shift)
         end
-        return total
+    end
+    function incoming(pos, s)
+        isfinite(shifts[pos]) || return shifts[pos]
+        total = zero(shifts[pos])
+        for source in possible_states(pos)
+            total += scaled[pos, source] * model.transitions[source, s]
+        end
+        return iszero(total) ? oftype(total, -Inf) : shifts[pos] + log(total)
     end
     table .= -Inf
     table[origin, 1] = 0
-    for pos in lattice, s in possible_states(pos)
-        s == 1 && continue
-        previous = pos + offsets[s]
-        previous in lattice && (table[pos, s] = column_logpdf(s, Tuple(pos - origin)) + incoming(previous, s))
+    for pos in lattice
+        for s in possible_states(pos)
+            s == 1 && continue
+            previous = pos + offsets[s]
+            previous in lattice && (table[pos, s] = column_logpdf(s, Tuple(pos - origin)) + incoming(previous, s))
+        end
+        scale!(pos)
     end
     return AlignmentPosterior(model, table, incoming(last(lattice), length(model.states)))
 end
