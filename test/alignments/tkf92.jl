@@ -58,6 +58,6 @@ end
     sites = [(substitution_process(:WAG),), (substitution_process(:LG),)]
     switching = AlignmentHMM(TKF92(0.5, 0.6, 0.4), RegimeProcess(switching_regimes([0.6, 0.4], 0.7), sites), [0.3, 0.8])
     frozen = AlignmentHMM(TKF92(0.5, 0.6, 0.4), RegimeProcess(frozen_regimes([0.6, 0.4]), sites), [0.3, 0.8])
-    path = first(filter(path -> any(state -> state.link.ancestor && any(t -> t isa TorusEvol.Jump, state.regimes[2]), path), [rand(switching) for _ in 1:1000]))
+    path = first(filter(path -> any(state -> state.link.ancestor && any(transition -> transition.kind == TorusEvol.Jump, state.regimes[2]), path), [rand(switching) for _ in 1:1000]))
     @test logpdf(frozen, path) == -Inf
 end

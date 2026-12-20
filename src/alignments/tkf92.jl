@@ -26,7 +26,7 @@ num_rows(::Type{<:TKF92State{D}}) where {D} = D + 1
 
 fragment_regime_dist(::Nothing, column, ts) = LabelledCategorical([nothing], [1.0])
 
-const FragmentRegimes{D} = Tuple{Int,NTuple{D,Union{Nothing,Stay,Jump}}}
+const FragmentRegimes{D} = Tuple{Int,NTuple{D,RegimeTransition}}
 fragment_regimes_type(::Nothing, D) = Nothing
 fragment_regimes_type(::RegimeProcess, D) = FragmentRegimes{D}
 
@@ -35,11 +35,11 @@ function fragment_regime_dist(p::RegimeProcess, column::NTuple{N, Bool}, ts) whe
     regimes = regime_statdist(p)
     if !anc
         branch = findfirst(descs)
-        fragment_regimes = FragmentRegimes{N-1}[(0, ntuple(d -> d == branch ? Jump(regime) : nothing, N - 1))
+        fragment_regimes = FragmentRegimes{N-1}[(0, ntuple(d -> d == branch ? RegimeTransition(Jump, regime) : RegimeTransition(Absent), N - 1))
             for regime in support(regimes)]
         return LabelledCategorical(fragment_regimes, probs(regimes))
     end
-    transition_dist(present, t, regime) = present ? regime_transdist(p, t, regime) : LabelledCategorical([nothing], [1.0])
+    transition_dist(present, t, regime) = present ? regime_transdist(p, t, regime) : LabelledCategorical([RegimeTransition(Absent)], [1.0])
     fragment_regimes = FragmentRegimes{N-1}[(regime, transitions)
         for regime in support(regimes)
         for transitions in Iterators.product((support(transition_dist(present, t, regime)) for (present, t) in zip(descs, ts))...)]
@@ -60,7 +60,7 @@ end
 drop_row(::Nothing, row) = nothing
 function drop_row((regime, transitions)::FragmentRegimes, row)
     row == 1 && return (0, transitions)
-    return (regime, Base.setindex(transitions, nothing, row - 1))
+    return (regime, Base.setindex(transitions, RegimeTransition(Absent), row - 1))
 end
 
 drop_row(state::TKF92State, row) = TKF92State(drop_row(state.link, row), drop_row(state.regimes, row))
@@ -95,7 +95,7 @@ with_row(::Nothing, link, process, ts, row) = [nothing]
 function with_row((regime, transitions)::FragmentRegimes, link, process, ts, row)
     if row == 1
         link.ancestor && return [(ancestor_regime, transitions) for ancestor_regime in support(regime_statdist(process))]
-        return transitions[insertion_branch(link)] isa Jump ? [(0, transitions)] : []
+        return transitions[insertion_branch(link)].kind == Jump ? [(0, transitions)] : []
     end
     branch = row - 1
     link.ancestor && link.descendants[branch] || return [(regime, transitions)]

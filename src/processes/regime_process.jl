@@ -76,17 +76,18 @@ num_coords(p::RegimeProcess) = length(first(p.regimes))
 
 coordinate_statdist(regime::Tuple) = TupleProduct(map(statdist, regime))
 coordinate_transdist(regime::Tuple, t, x::Tuple) = TupleProduct(map((process, coordinate) -> transdist(process, t, coordinate), regime, x))
-struct Stay end
-struct Jump
+@enum TransitionKind Absent Stay Jump
+struct RegimeTransition
+    kind::TransitionKind
     destination::Int
 end
+RegimeTransition(kind::TransitionKind) = RegimeTransition(kind, 0)
 
-destination(regime::Integer, ::Stay) = regime
-destination(regime::Integer, jump::Jump) = jump.destination
+destination(regime::Integer, transition::RegimeTransition) = transition.kind == Stay ? regime : transition.destination
 
 coordinate_statdist(p::RegimeProcess, regime) = coordinate_statdist(p.regimes[regime])
-coordinate_transdist(p::RegimeProcess, t, x::Tuple, regime::Integer, ::Stay) = coordinate_transdist(p.regimes[regime], t, x)
-coordinate_transdist(p::RegimeProcess, t, x::Tuple, regime::Integer, jump::Jump) = coordinate_statdist(p, jump.destination)
+coordinate_transdist(p::RegimeProcess, t, x::Tuple, regime::Integer, transition::RegimeTransition) =
+    transition.kind == Stay ? coordinate_transdist(p.regimes[regime], t, x) : coordinate_statdist(p, transition.destination)
 
 regime_statdist(p::RegimeProcess) = statdist(p.regime_chain)
 function regime_transdist(p::RegimeProcess, t, regime)
@@ -94,7 +95,7 @@ function regime_transdist(p::RegimeProcess, t, regime)
     staying = holding_probability(p.regime_chain, t, regime)
     jumps = copy(destinations)
     jumps[regime] = max(jumps[regime] - staying, 0)
-    return LabelledCategorical(Union{Stay,Jump}[Stay(); Jump.(eachindex(jumps))], [staying; jumps])
+    return LabelledCategorical(RegimeTransition[RegimeTransition(Stay); RegimeTransition.(Jump, eachindex(jumps))], [staying; jumps])
 end
 
 statdist(p::RegimeProcess) =
@@ -153,11 +154,11 @@ function RegimeStarQuadrature(p::RegimeProcess, ts, sequences; quadrature_rule::
 end
 
 regime_logpdf(q::RegimeStarQuadrature, regime, descendants, transitions, positions) =
-    sum((transition isa Stay ? q.regime_logpdfs[regime][d][position] : q.statdist_logpdfs[destination(regime, transition)][d][position]
+    sum((transition.kind == Stay ? q.regime_logpdfs[regime][d][position] : q.statdist_logpdfs[destination(regime, transition)][d][position]
          for (d, transition, position) in zip(descendants, transitions, positions)); init=0.0)
 
 staying(descendants, transitions, positions) =
-    (stays = findall(transition -> transition isa Stay, transitions); (descendants[stays], positions[stays]))
+    (stays = findall(transition -> transition.kind == Stay, transitions); (descendants[stays], positions[stays]))
 
 function star_logpdf(q::RegimeStarQuadrature, regime, descendants, positions)
     isempty(descendants) && return 0.0
@@ -194,7 +195,7 @@ function stay_logpdfs(q::RegimeStarQuadrature, regime, columns, descendant)
     return table .+ others .+ q.regime_logpdfs[regime][descendant]'
 end
 
-struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:AbstractVector{<:Union{Stay,Jump}},R<:QuadratureRule} <: Distribution{StarVariate,ValueSupport}
+struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:AbstractVector{RegimeTransition},R<:QuadratureRule} <: Distribution{StarVariate,ValueSupport}
     process::P
     ts::T
     regime::Int
@@ -202,7 +203,7 @@ struct CoordinateStar{P<:RegimeProcess,T<:AbstractVector{<:Real},S<:AbstractVect
     quadrature_rule::R
 end
 
-coordinate_stardist(p::RegimeProcess, ts::AbstractVector{<:Real}, regime::Integer, transitions::AbstractVector{<:Union{Stay,Jump}};
+coordinate_stardist(p::RegimeProcess, ts::AbstractVector{<:Real}, regime::Integer, transitions::AbstractVector{RegimeTransition};
                     quadrature_rule::QuadratureRule=Grid()) =
     CoordinateStar(p, ts, regime, transitions, quadrature_rule)
 
@@ -213,8 +214,8 @@ function Base.rand(rng::AbstractRNG, d::CoordinateStar)
 end
 
 function Distributions.logpdf(d::CoordinateStar, descendants::AbstractVector{<:Tuple})
-    staying = findall(transition -> transition isa Stay, d.transitions)
-    jumping = findall(transition -> transition isa Jump, d.transitions)
+    staying = findall(transition -> transition.kind == Stay, d.transitions)
+    jumping = findall(transition -> transition.kind == Jump, d.transitions)
     stay = sum(logpdf(stardist(process, d.ts[staying]; d.quadrature_rule), getindex.(descendants[staying], c))
                for (c, process) in enumerate(d.process.regimes[d.regime]))
     jump = sum(logpdf(coordinate_statdist(d.process, d.transitions[k].destination), descendants[k], Marginalise(d.quadrature_rule)) for k in jumping; init=0.0)

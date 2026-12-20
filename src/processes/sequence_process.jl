@@ -97,7 +97,7 @@ function column_emission(stardist_tables, statdist_tables, o::ObservedState{<:TK
     if state.link.ancestor
         regime, transitions = state.regimes
         regimes = ntuple(d -> present[d] ? destination(regime, transitions[d]) : 0, N)
-        stayed = ntuple(d -> present[d] && transitions[d] isa Stay, N)
+        stayed = ntuple(d -> present[d] && transitions[d].kind == Stay, N)
         stardist_logpdfs = reshape(stardist_tables[regime][stayed], ntuple(d -> stayed[d] ? lengths[d] : 1, N))
     else
         regimes = ntuple(d -> present[d] ? inserted_regime(state.regimes, d) : 0, N)
@@ -133,7 +133,7 @@ function column_logpdf(p::RegimeProcess, ts, sequences, o::ObservedState{<:TKF92
             logpdf(coordinate_statdist(p, inserted), site.coordinates, Marginalise(quadrature_rule)) : -Inf
     end
     regime, transitions = state.regimes
-    present_transitions = Union{Stay,Jump}[transitions[d] for d in present]
+    present_transitions = RegimeTransition[transitions[d] for d in present]
     all(coalesce(site.regime, destination(regime, transition)) == destination(regime, transition)
         for (site, transition) in zip(sites, present_transitions)) || return -Inf
     return logpdf(coordinate_stardist(p, ts[present], regime, present_transitions; quadrature_rule),
@@ -155,7 +155,7 @@ function row_column_logpdf(q::RegimeStarQuadrature, alignment_path, row)
         transition = transitions[d]
         jump = q.statdist_logpdfs[destination(regime, transition)][d][i]
         state.link.ancestor || return jump
-        return transition isa Stay ? stays[regime][k, i] : others[k] + jump
+        return transition.kind == Stay ? stays[regime][k, i] : others[k] + jump
     end
 end
 
