@@ -78,18 +78,19 @@ function regime_column(state::TKF92State)
     return (regime, descendants, [transitions[d] for d in descendants])
 end
 
-fragment_probability(tkf::TKF92, process, ts, from, to::TKF92State) =
-    transition_probability(links(tkf), ts, from, to.link) * fragment_regime_pdf(process, column(to), to.regimes, ts)
+fragment_probability(tkf::TKF92, logprobabilities, process, ts, from, to::TKF92State) =
+    transition_probability(links(tkf), logprobabilities, from, to.link) * fragment_regime_pdf(process, column(to), to.regimes, ts)
 
-transition_probability(tkf::TKF92, process, ts, from::TKF92State, to::TKF92State) =
-    (1 - tkf.r) * fragment_probability(tkf, process, ts, from.link, to) + tkf.r * (from == to)
-transition_probability(tkf::TKF92, process, ts, ::Start, to::TKF92State) =
-    fragment_probability(tkf, process, ts, Start(), to)
-transition_probability(tkf::TKF92, process, ts, from::TKF92State, ::End) =
-    (1 - tkf.r) * transition_probability(links(tkf), ts, from.link, End())
-transition_probability(tkf::TKF92, process, ts, ::Start, ::End) =
-    transition_probability(links(tkf), ts, Start(), End())
-transition_probability(tkf::TKF92, process, ts, from, to) = 0.0
+transition_probability(tkf::TKF92, process, ts, from, to) = transition_probability(tkf, fragment_logprobabilities(links(tkf), ts), process, ts, from, to)
+transition_probability(tkf::TKF92, logprobabilities::NamedTuple, process, ts, from::TKF92State, to::TKF92State) =
+    (1 - tkf.r) * fragment_probability(tkf, logprobabilities, process, ts, from.link, to) + tkf.r * (from == to)
+transition_probability(tkf::TKF92, logprobabilities::NamedTuple, process, ts, ::Start, to::TKF92State) =
+    fragment_probability(tkf, logprobabilities, process, ts, Start(), to)
+transition_probability(tkf::TKF92, logprobabilities::NamedTuple, process, ts, from::TKF92State, ::End) =
+    (1 - tkf.r) * transition_probability(links(tkf), logprobabilities, from.link, End())
+transition_probability(tkf::TKF92, logprobabilities::NamedTuple, process, ts, ::Start, ::End) =
+    transition_probability(links(tkf), logprobabilities, Start(), End())
+transition_probability(tkf::TKF92, logprobabilities::NamedTuple, process, ts, from, to) = 0.0
 
 link(::Start) = Start()
 link(state::TKF92State) = state.link
@@ -108,7 +109,7 @@ end
 
 with_row(state::TKF92State{D}, process, ts, row, predecessors) where {D} =
     [TKF92State{D,fragment_regimes_type(process, D)}(state_link, regimes)
-     for state_link in with_row(state.link, row, link.(predecessors))
+     for state_link in with_row(state.link, row, Iterators.map(link, predecessors))
      for regimes in with_row(state.regimes, state_link, process, ts, row)]
 
 row_only_states(process, ts, row, predecessors) =
@@ -119,18 +120,27 @@ row_only_states(process, ts, row, predecessors) =
 AlignmentHMM(tkf::TKF92, process, ts::AbstractVector) =
     AlignmentHMM(tkf, process, ts, TKF92State{length(ts), fragment_regimes_type(process, length(ts))})
 
+function transition_probabilities(tkf::TKF92, process, ts, states)
+    link_model = links(tkf)
+    logprobabilities = fragment_logprobabilities(link_model, ts)
+    distinct_links = unique(state.link for state in states)
+    link_indices = Dict(link => index for (index, link) in enumerate(distinct_links))
+    indices = [link_indices[state.link] for state in states]
+    regime_probabilities = [fragment_regime_pdf(process, column(state), state.regimes, ts) for state in states]
+    link_transitions = transition_probabilities(link_model, logprobabilities, distinct_links)
+    starts = [transition_probability(link_model, logprobabilities, Start(), link) for link in distinct_links][indices] .* regime_probabilities
+    stays = (1 - tkf.r) .* link_transitions[indices, indices] .* permutedims(regime_probabilities)
+    stays[diagind(stays)] .+= tkf.r
+    ends = (1 - tkf.r) .* [transition_probability(link_model, logprobabilities, link, End()) for link in distinct_links][indices]
+    return (; starts, stays, ends, empty=transition_probability(link_model, logprobabilities, Start(), End()))
+end
+
 function AlignmentHMM(tkf::TKF92, process, ts::AbstractVector, ::Type{State}) where {D,State<:TKF92State{D}}
     candidates = [State(link, regimes) for link in link_states(D)
                   for regimes in support(fragment_regime_dist(process, column(link), ts))]
-    regime_pdfs = [fragment_regime_pdf(process, column(state), state.regimes, ts) for state in candidates]
-    states, regime_probabilities = candidates[regime_pdfs .> 0], filter(>(0), regime_pdfs)
-    links_hmm = AlignmentHMM(links(tkf), ts, Val(D))
-    link_indices = Dict(link => index for (index, link) in enumerate(links_hmm.states))
-    indices = [link_indices[state.link] for state in states]
-    L = links_hmm.transitions
-    return AlignmentHMM(states, L[1, indices] .* regime_probabilities,
-                        (1 - tkf.r) .* L[indices, indices] .* permutedims(regime_probabilities) .+ tkf.r .* (states .== permutedims(states)),
-                        (1 - tkf.r) .* L[indices, end], L[1, end])
+    states = filter(state -> fragment_regime_pdf(process, column(state), state.regimes, ts) > 0, candidates)
+    (; starts, stays, ends, empty) = transition_probabilities(tkf, process, ts, states)
+    return AlignmentHMM(states, starts, stays, ends, empty)
 end
 
 AlignmentHMM(tkf::TKF92, ts::AbstractVector) = AlignmentHMM(tkf, nothing, ts)

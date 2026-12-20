@@ -27,7 +27,9 @@ function marginal(model::AlignmentHMM{S}, observed::NTuple{N,Int}) where {S,N}
     allunique(observed) && all(in(1:num_rows(S)), observed) ||
         throw(ArgumentError("observed must be distinct row indices"))
     A, kept, hidden, exit_probs = silent_split(model, observed)
-    kept_transitions = max.(A[kept, kept] + A[kept, hidden] * exit_probs, 0)
+    kept_transitions = A[kept, kept]
+    mul!(kept_transitions, A[kept, hidden], exit_probs, true, true)
+    kept_transitions .= max.(kept_transitions, 0)
     states = ObservedState{S,N}[ObservedState(state, observed) for state in model.states[kept[2:end-1]]]
     return AlignmentHMM{ObservedState{S,N},eltype(kept_transitions)}(Union{Start,ObservedState{S,N},End}[Start(); states; End()], kept_transitions)
 end
@@ -42,10 +44,12 @@ struct PathConditional{M<:AlignmentHMM,N,P<:AbstractVector{<:ObservedState},T<:R
     kept_transitions::Matrix{T}
 end
 
-function PathConditional(model::AlignmentHMM, observed::NTuple{N,Int}, observed_path::AbstractVector{<:ObservedState}) where {N}
-    (; A, kept, hidden, exit_probs) = silent_split(model, observed)
-    kept_transitions = max.(A[kept, kept] + A[kept, hidden] * exit_probs, 0)
-    return PathConditional(model, observed, observed_path, kept, hidden, exit_probs, kept_transitions)
+PathConditional(model::AlignmentHMM, observed::NTuple{N,Int}, observed_path::AbstractVector{<:ObservedState}) where {N} =
+    PathConditional(model, observed, observed_path, marginal(model, observed))
+
+function PathConditional(model::AlignmentHMM, observed::NTuple{N,Int}, observed_path::AbstractVector{<:ObservedState}, marginal_model::AlignmentHMM) where {N}
+    (; kept, hidden, exit_probs) = silent_split(model, observed)
+    return PathConditional(model, observed, observed_path, kept, hidden, exit_probs, marginal_model.transitions)
 end
 
 state_indices(model::AlignmentHMM, path) =

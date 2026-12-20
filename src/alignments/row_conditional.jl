@@ -10,12 +10,15 @@ const ConstrainedAlignmentHMM{S,T} = AlignmentHMM{ConstrainedState{S},T}
 
 function ConstrainedAlignmentHMM(tkf, process, ts, alignment_path, row)
     projections = unique(filter(any ∘ column, [drop_row(state, row) for state in alignment_path]))
-    observed_states = unique(reduce(vcat, (with_row(projection, process, ts, row, [Start(); projections]) for projection in projections)))
-    states = unique([observed_states; row_only_states(process, ts, row, [Start(); observed_states])])
-    all_states = [Start(); states; End()]
-    transitions = [transition_probability(tkf, process, ts, from, to) for from in all_states, to in all_states]
+    predecessors = unique(link, [Start(); projections])
+    observed_states = unique(reduce(vcat, (with_row(projection, process, ts, row, predecessors) for projection in projections)))
+    states = unique([observed_states; row_only_states(process, ts, row, unique(link, [Start(); observed_states]))])
+    (; starts, stays, ends, empty) = transition_probabilities(tkf, process, ts, states)
+    transitions = [zero(empty) starts' empty
+                   zeros(eltype(stays), length(states)) stays ends
+                   zero(empty) zeros(eltype(stays), length(states))' zero(empty)]
     S = eltype(states)
-    return ConstrainedAlignmentHMM{S,Float64}(Union{Start,ConstrainedState{S},End}[Start(); ConstrainedState.(states, row); End()], transitions)
+    return ConstrainedAlignmentHMM{S,eltype(transitions)}(Union{Start,ConstrainedState{S},End}[Start(); ConstrainedState.(states, row); End()], transitions)
 end
 
 constrained_row(model::ConstrainedAlignmentHMM) = first(state.row for state in model.states if state isa ConstrainedState)
@@ -34,6 +37,6 @@ function row_conditional!(table::AbstractArray{<:Real,3}, constrained::Constrain
 end
 
 row_conditional(constrained::ConstrainedAlignmentHMM, alignment_path, column_logpdf, sites::Integer) =
-    row_conditional!(zeros(count(state -> any(column(drop_row(state, constrained_row(constrained)))), alignment_path) + 1,
+    row_conditional!(zeros(eltype(constrained.transitions), count(state -> any(column(drop_row(state, constrained_row(constrained)))), alignment_path) + 1,
                            sites + 1, count(state -> !silent(state, (1, 2)), constrained.states)),
                      constrained, alignment_path, column_logpdf)
