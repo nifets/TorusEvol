@@ -9,6 +9,7 @@ import HCubature
 import FastGaussQuadrature
 
 using LinearAlgebra
+import ExponentialUtilities: exponential!
 using LogExpFunctions
 
 import BioStructures
