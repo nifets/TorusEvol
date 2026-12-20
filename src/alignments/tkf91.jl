@@ -1,24 +1,30 @@
-@kwdef struct TKF91{T<:Real}
+struct TKF91{T<:Real}
     λ::T
     μ::T
-    function TKF91(λ::T, μ::T) where {T<:Real}
-        0 < λ < μ || throw(ArgumentError("TKF91 needs 0 < λ < μ"))
-        new{T}(λ, μ)
+    δ::T
+    function TKF91(λ::T, μ::T, δ::T) where {T<:Real}
+        0 < λ && 0 < δ || throw(ArgumentError("TKF91 needs 0 < λ and 0 < δ"))
+        new{T}(λ, μ, δ)
     end
 end
-TKF91(λ::Real, μ::Real) = TKF91(promote(λ, μ)...)
+TKF91(λ::Real, μ::Real, δ::Real) = TKF91(promote(λ, μ, δ)...)
+TKF91(λ::Real, μ::Real) = TKF91(λ, μ, μ - λ)
+TKF91(; λ, μ=nothing, δ=nothing) = isnothing(δ) ? TKF91(λ, μ) : TKF91(λ, λ + δ, δ)
 
-length_statdist(tkf::TKF91) = Geometric(1 - tkf.λ / tkf.μ)
+log_birth_death_ratio(tkf) = log1p(-tkf.δ / tkf.μ)
+
+length_statdist(tkf::TKF91) = Geometric(tkf.δ / tkf.μ)
 
 function fragment_logprobabilities(tkf::TKF91, t)
-    (; λ, μ) = tkf
+    (; λ, μ, δ) = tkf
+    lκ = log_birth_death_ratio(tkf)
     # lα = log ℙ[link survives for time t]
     lα = @. -μ * t
     # lβ = log ℙ[surviving link gives at least one birth in time t]
-    lβ = @. log(λ) - log(μ) + log1mexp((λ - μ) * t) - log1mexp(log(λ) - log(μ) + (λ - μ) * t)
+    lβ = @. lκ + log1mexp(-δ * t) - log1mexp(lκ - δ * t)
     # lγ = log ℙ[dying link gives at least one birth in time t]
     lγ = (t -> μ * t > 1e-5 ?
-        (λ - μ) * t + log(λ * expm1(-μ * t) - μ * expm1(-λ * t)) - log(μ) - log1mexp(log(λ) - log(μ) + (λ - μ) * t) - log1mexp(-μ * t) :
+        -δ * t + log(λ * expm1(-μ * t) - μ * expm1(-λ * t)) - log(μ) - log1mexp(lκ - δ * t) - log1mexp(-μ * t) :
         log(λ * t / 2 - λ * t^2 * (2λ + 5μ) / 12)).(t)
     return (; lα, lβ, lγ)
 end
@@ -53,7 +59,7 @@ function next_logprobability(from::TKF91State, to::TKF91State, tkf::TKF91, lβs,
     insertions = insertion_logprobabilities(from, lβs, lγs)
     first_branch = max(insertion_branch(from), 1)
     # no insertions && new ancestral fragment gets spawned
-    to.ancestor && return sum(log1mexp, insertions[first_branch:end]; init=0.0) + log(tkf.λ) - log(tkf.μ)
+    to.ancestor && return sum(log1mexp, insertions[first_branch:end]; init=0.0) + log_birth_death_ratio(tkf)
 
     branch = insertion_branch(to)
     (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return oftype(first(insertions), -Inf)
@@ -63,7 +69,7 @@ end
 
 # no insertions and no fragment spawning
 end_logprobability(from::TKF91State, tkf::TKF91, lβs, lγs) =
-    sum(log1mexp, insertion_logprobabilities(from, lβs, lγs)[max(insertion_branch(from), 1):end]; init=0.0) + log1mexp(log(tkf.λ) - log(tkf.μ))
+    sum(log1mexp, insertion_logprobabilities(from, lβs, lγs)[max(insertion_branch(from), 1):end]; init=0.0) + log(tkf.δ) - log(tkf.μ)
 
 function drop_row(link::TKF91State{D}, row) where {D}
     row == 1 && return TKF91State(false, link.descendants, ntuple(_ -> false, D))

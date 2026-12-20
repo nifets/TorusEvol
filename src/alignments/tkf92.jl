@@ -1,20 +1,23 @@
-@kwdef struct TKF92{T<:Real}
+struct TKF92{T<:Real}
     λ::T
     μ::T
+    δ::T
     r::T
-    function TKF92(λ::T, μ::T, r::T) where {T<:Real}
-        0 < λ < μ || throw(ArgumentError("TKF92 needs 0 < λ < μ"))
+    function TKF92(λ::T, μ::T, δ::T, r::T) where {T<:Real}
+        0 < λ && 0 < δ || throw(ArgumentError("TKF92 needs 0 < λ and 0 < δ"))
         0 <= r < 1 || throw(ArgumentError("TKF92 needs 0 ≤ r < 1"))
-        new{T}(λ, μ, r)
+        new{T}(λ, μ, δ, r)
     end
 end
-TKF92(λ::Real, μ::Real, r::Real) = TKF92(promote(λ, μ, r)...)
+TKF92(λ::Real, μ::Real, δ::Real, r::Real) = TKF92(promote(λ, μ, δ, r)...)
+TKF92(λ::Real, μ::Real, r::Real) = TKF92(λ, μ, μ - λ, r)
+TKF92(; λ, μ=nothing, δ=nothing, r) = isnothing(δ) ? TKF92(λ, μ, r) : TKF92(λ, λ + δ, δ, r)
 
-links(tkf::TKF92) = TKF91(tkf.λ, tkf.μ)
+links(tkf::TKF92) = TKF91(tkf.λ, tkf.μ, tkf.δ)
 
 function length_statdist(tkf::TKF92)
-    κ = tkf.λ / tkf.μ
-    return MixtureModel([Dirac(0), Geometric((1 - κ) * (1 - tkf.r)) + 1], [1 - κ, κ])
+    deletion_excess = tkf.δ / tkf.μ
+    return MixtureModel([Dirac(0), Geometric(deletion_excess * (1 - tkf.r)) + 1], [deletion_excess, 1 - deletion_excess])
 end
 
 struct TKF92State{D,R} <: AlignmentState
