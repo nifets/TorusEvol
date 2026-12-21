@@ -1,4 +1,13 @@
-@testitem "SequenceProcess stardist logpdf matches the per-column star with hidden regimes and missing angles" setup=[Common] begin
+@testitem "SequenceProcess stardist logpdf matches the per-column star with hidden regimes and missing angles" setup=[Common, ColumnReference] begin
+    struct ReferenceColumnEmissions{P,T,S,M,Q} <: TorusEvol.ColumnEmissions{ULogarithmic{Float64}}
+        process::P
+        ts::T
+        sequences::S
+        model::M
+        quadrature_rule::Q
+    end
+    Distributions.pdf(e::ReferenceColumnEmissions, s, positions) =
+        exp(ULogarithmic, column_logpdf(e.process, e.ts, e.sequences, e.model.states[s], positions; e.quadrature_rule))
     regimes = RegimeProcess(switching_regimes([0.6, 0.4], 1.0),
                             [(substitution_process(:WAG), TorusEvol.resetting(WrappedDiffusion(-1.5, 1.0, 1.4, 1.6, 0.8, 0.8, 0.0), 0.5)),
                              (substitution_process(:LG), TorusEvol.resetting(WrappedDiffusion(1.0, -0.5, 1.0, 1.2, 1.0, 0.7, 0.2), 0.5))])
@@ -11,8 +20,8 @@
                                       [(c, Union{Missing,Float64}[isodd(i) ? missing : x[1], x[2]]) for (i, (c, x)) in enumerate(sequence.coordinates)])
     samples = first(filter(descendants -> all(length.(descendants) .>= 3), [rand(star) for _ in 1:50]), 2)
     for descendants in samples, sequences in (descendants, hidden.(descendants))
-        per_column(s, positions) = TorusEvol.column_logpdf(regimes, ts, sequences, model.states[s], positions; quadrature_rule)
-        @test logpdf(star, sequences) ≈ AlignmentPosterior(model, per_column, Tuple(length.(sequences))).log_evidence
+        emissions = ReferenceColumnEmissions(regimes, ts, sequences, model, quadrature_rule)
+        @test logpdf(star, sequences) ≈ TorusEvol.log_evidence(AlignmentPosterior(model, emissions, Tuple(length.(sequences))))
     end
 end
 
@@ -101,8 +110,10 @@ end
     descendants = first(filter(sequences -> all(3 .<= length.(sequences) .<= 8), [rand(stardist(process, ts)) for _ in 1:100]))
     model = TorusEvol.marginal(TorusEvol.AlignmentHMM(process.indel_model, regimes, ts), (2, 3))
     columns = TorusEvol.column_emissions(process, ts, descendants, model; quadrature_rule=Grid(20)).columns
-    emissions(θ) = TorusEvol.RegimeColumnEmissions([TorusEvol.RegimeColumnEmission(column.stayed, column.stardist_logpdfs .+ θ[1],
-                                                    [(d, logpdfs .+ θ[2]) for (d, logpdfs) in column.statdist_logpdfs])
+    using TorusEvol: ULogarithmic
+    scaled(pdfs, logscale) = map(pdf -> pdf * exp(ULogarithmic, logscale), pdfs)
+    emissions(θ) = TorusEvol.RegimeColumnEmissions([TorusEvol.RegimeColumnEmission(column.stayed, scaled(column.stardist_pdfs, θ[1]),
+                                                    [(d, scaled(pdfs, θ[2])) for (d, pdfs) in column.statdist_pdfs])
                                                    for column in columns])
     f(θ) = TorusEvol.log_evidence(model, emissions(θ), Tuple(length.(descendants)))
     θ = [0.0, 0.0]

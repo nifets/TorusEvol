@@ -18,17 +18,24 @@
         return TorusEvol.site_positions(observed_path)
     end
     descendant_logpdf(state, positions) =
-        TorusEvol.column_logpdf(process, ts, sequences, state isa ObservedState ? state : ObservedState(state, observed), positions)
+        column_logpdf(process, ts, sequences, state isa ObservedState ? state : ObservedState(state, observed), positions)
+    struct ReferenceRowEmissions{P}
+        positions::P
+        row::Int
+    end
+    function reference_positions(e::ReferenceRowEmissions, k, i)
+        positions = k == 0 ? (0, 0) : Base.tail(e.positions[k])
+        return e.row == 1 ? positions : Base.setindex(positions, i, e.row - 1)
+    end
+    Distributions.pdf(e::ReferenceRowEmissions, state, k, i) = exp(ULogarithmic, descendant_logpdf(state, reference_positions(e, k, i)))
     n = 3000
     proportions(values) = Dict(value => count(==(value), values) / n for value in unique(values))
 end
 
-@testitem "row_conditional of a descendant leaves the alignment posterior invariant" setup=[Common, RowConditionalSetup] begin
+@testitem "row_conditional of a descendant leaves the alignment posterior invariant" setup=[Common, ColumnReference, RowConditionalSetup] begin
     function move(path)
-        positions = observed_positions(path, 3)
-        site_logpdf(state, k, i) = descendant_logpdf(state, (k == 0 ? 0 : positions[k][2], i))
         constrained = TorusEvol.ConstrainedAlignmentHMM(tkf, process, ts, path, 3)
-        conditional = TorusEvol.row_conditional(constrained, path, site_logpdf, length(sequences[2]))
+        conditional = TorusEvol.row_conditional(constrained, path, ReferenceRowEmissions(observed_positions(path, 3), 3), length(sequences[2]))
         return [c.state for c in rand(PathConditional(constrained, (1, 2), rand(conditional)))]
     end
     matches(path) = count(state -> present(state, 2) && present(state, 3), path)
@@ -38,12 +45,10 @@ end
     end
 end
 
-@testitem "row_conditional of the ancestor leaves the alignment posterior invariant" setup=[Common, RowConditionalSetup] begin
+@testitem "row_conditional of the ancestor leaves the alignment posterior invariant" setup=[Common, ColumnReference, RowConditionalSetup] begin
     function move(path)
-        positions = observed_positions(path, 1)
-        site_logpdf(state, k, i) = descendant_logpdf(state, positions[k][2:3])
         constrained = TorusEvol.ConstrainedAlignmentHMM(tkf, process, ts, path, 1)
-        conditional = TorusEvol.row_conditional(constrained, path, site_logpdf, 0)
+        conditional = TorusEvol.row_conditional(constrained, path, ReferenceRowEmissions(observed_positions(path, 1), 1), 0)
         return [c.state for c in rand(PathConditional(constrained, (1, 2), rand(conditional)))]
     end
     first_regime_ancestral(path) = count(state -> present(state, 1) && first(state.regimes) == 1, path)
@@ -53,26 +58,24 @@ end
     end
 end
 
-@testitem "row_column_logpdf matches the reference column_logpdf" setup=[Common, RowConditionalSetup] begin
+@testitem "row_column_emissions matches the reference column_logpdf" setup=[Common, ColumnReference, RowConditionalSetup] begin
     quadrature = TorusEvol.RegimeStarQuadrature(process, ts, sequences)
     for _ in 1:20, row in (1, 3)
         path = draw()
-        site_logpdf = TorusEvol.row_column_logpdf(quadrature, path, row)
+        emissions = TorusEvol.row_column_emissions(quadrature, path, row)
         constrained = TorusEvol.ConstrainedAlignmentHMM(tkf, process, ts, path, row)
-        positions = observed_positions(path, row)
+        reference = ReferenceRowEmissions(observed_positions(path, row), row)
         observed_path = filter(state -> any(TorusEvol.column(state)), TorusEvol.drop_row.(path, row))
         sites = row == 1 ? (0:0) : (1:length(sequences[2]))
         for state in (c.state for c in constrained.states if c isa TorusEvol.ConstrainedState), k in 0:length(observed_path), i in sites
             projection = TorusEvol.drop_row(state, row)
             (any(TorusEvol.column(projection)) ? k > 0 && projection == observed_path[k] : row != 1) || continue
-            reference_positions = k == 0 ? (0, 0) : Base.tail(positions[k])
-            row == 1 || (reference_positions = Base.setindex(reference_positions, i, row - 1))
-            @test site_logpdf(state, k, i) ≈ descendant_logpdf(state, reference_positions) atol=1e-8
+            @test log(pdf(emissions, state, k, i)) ≈ log(pdf(reference, state, k, i)) atol=1e-8
         end
     end
 end
 
-@testitem "row_column_logpdf is differentiable in the site parameters" setup=[Common] begin
+@testitem "row_column_emissions is differentiable in the site parameters" setup=[Common] begin
     using DifferentiationInterface, ForwardDiff, FiniteDifferences
     function regimes(θ)
         reset, μ_𝜙, σ_𝜙 = θ[4:6]
@@ -87,8 +90,8 @@ end
     observed_path = filter(state -> any(TorusEvol.column(state)), TorusEvol.drop_row.(alignment_path, 2))
     function f(θ)
         quadrature = TorusEvol.RegimeStarQuadrature(regimes(θ), θ[1:3], descendants; quadrature_rule=Grid(20))
-        column_logpdf = TorusEvol.row_column_logpdf(quadrature, alignment_path, 2)
-        return sum(filter(isfinite, [column_logpdf(state, k, i) for (k, state) in enumerate(observed_path) for i in eachindex(descendants[1])]))
+        emissions = TorusEvol.row_column_emissions(quadrature, alignment_path, 2)
+        return sum(filter(isfinite, [log(pdf(emissions, state, k, i)) for (k, state) in enumerate(observed_path) for i in eachindex(descendants[1])]))
     end
     @test gradient(f, AutoForwardDiff(), θ) ≈ grad(central_fdm(5, 1), f, θ)[1] rtol=1e-6
 end

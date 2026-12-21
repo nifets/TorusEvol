@@ -11,22 +11,21 @@ TKF91(λ::Real, μ::Real, δ::Real) = TKF91(promote(λ, μ, δ)...)
 TKF91(λ::Real, μ::Real) = TKF91(λ, μ, μ - λ)
 TKF91(; λ, μ=nothing, δ=nothing) = isnothing(δ) ? TKF91(λ, μ) : TKF91(λ, λ + δ, δ)
 
-log_birth_death_ratio(tkf) = log1p(-tkf.δ / tkf.μ)
+birth_death_ratio(tkf) = exp(ULogarithmic, log1p(-tkf.δ / tkf.μ))
 
 length_statdist(tkf::TKF91) = Geometric(tkf.δ / tkf.μ)
 
-function fragment_logprobabilities(tkf::TKF91, t)
+survival(rate, t) = exp(ULogarithmic, -rate * t)
+
+function fragment_probabilities(tkf::TKF91, t)
     (; λ, μ, δ) = tkf
-    lκ = log_birth_death_ratio(tkf)
-    # lα = log ℙ[link survives for time t]
-    lα = @. -μ * t
-    # lβ = log ℙ[surviving link gives at least one birth in time t]
-    lβ = @. lκ + log1mexp(-δ * t) - log1mexp(lκ - δ * t)
-    # lγ = log ℙ[dying link gives at least one birth in time t]
-    lγ = (t -> μ * t > 1e-5 ?
-        -δ * t + log(λ * expm1(-μ * t) - μ * expm1(-λ * t)) - log(μ) - log1mexp(lκ - δ * t) - log1mexp(-μ * t) :
-        log(λ * t / 2 - λ * t^2 * (2λ + 5μ) / 12)).(t)
-    return (; lα, lβ, lγ)
+    κ = birth_death_ratio(tkf)
+    α = survival.(μ, t)
+    β = @. κ * (1 - survival(δ, t)) / (1 - κ * survival(δ, t))
+    γ = (t -> μ * t > 1e-5 ?
+        survival(δ, t) * ULogarithmic(λ * expm1(-μ * t) - μ * expm1(-λ * t)) / (μ * (1 - κ * survival(δ, t)) * (1 - survival(μ, t))) :
+        ULogarithmic(λ * t / 2 - λ * t^2 * (2λ + 5μ) / 12)).(t)
+    return (; α, β, γ)
 end
 
 struct TKF91State{D} <: AlignmentState
@@ -45,32 +44,32 @@ insertion_branch(state::TKF91State) = state.ancestor ? 0 : findfirst(state.desce
 # are sorted by branch index
 pending_matches(matched::NTuple{D, Bool}, branch) where {D} = ntuple(k -> k > branch && matched[k], Val(D))
 
-match_logprobability(matched, lαs) = sum((m ? la : log1mexp(la) for (m, la) in zip(matched, lαs)); init=0.0)
+match_probability(matched, αs) = prod((m ? α : 1 - α for (m, α) in zip(matched, αs)); init=one(eltype(αs)))
 
-# log probability that the next event on a branch is an insertion
+# probability that the next event on a branch is an insertion
 # if the current fragment is an insertion or a match, the next one is one with prob β
 # if the current fragment is a deletion, the next one is an insertion with prob γ
-insertion_logprobability(state::TKF91State, branch, lβs, lγs) =
-    branch == insertion_branch(state) || state.matched[branch] ? lβs[branch] : lγs[branch]
-no_insertion_logprobability(state::TKF91State, branches, lβs, lγs) =
-    sum(branch -> log1mexp(insertion_logprobability(state, branch, lβs, lγs)), branches; init=zero(eltype(lβs)))
+insertion_probability(state::TKF91State, branch, βs, γs) =
+    branch == insertion_branch(state) || state.matched[branch] ? βs[branch] : γs[branch]
+no_insertion_probability(state::TKF91State, branches, βs, γs) =
+    prod(branch -> 1 - insertion_probability(state, branch, βs, γs), branches; init=one(eltype(βs)))
 
-# log probability of transitioning from a fragment with start column `from`
+# probability of transitioning from a fragment with start column `from`
 # to a fragment with start column `to`
-function next_logprobability(from::TKF91State, to::TKF91State, tkf::TKF91, lβs, lγs)
+function next_probability(from::TKF91State, to::TKF91State, tkf::TKF91, βs, γs)
     first_branch = max(insertion_branch(from), 1)
     # no insertions && new ancestral fragment gets spawned
-    to.ancestor && return no_insertion_logprobability(from, first_branch:length(lβs), lβs, lγs) + log_birth_death_ratio(tkf)
+    to.ancestor && return no_insertion_probability(from, first_branch:length(βs), βs, γs) * birth_death_ratio(tkf)
 
     branch = insertion_branch(to)
-    (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return eltype(lβs)(-Inf)
+    (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return zero(eltype(βs))
     # no insertions before `branch` and insertion at `branch`
-    return no_insertion_logprobability(from, first_branch:branch-1, lβs, lγs) + insertion_logprobability(from, branch, lβs, lγs)
+    return no_insertion_probability(from, first_branch:branch-1, βs, γs) * insertion_probability(from, branch, βs, γs)
 end
 
 # no insertions and no fragment spawning
-end_logprobability(from::TKF91State, tkf::TKF91, lβs, lγs) =
-    no_insertion_logprobability(from, max(insertion_branch(from), 1):length(lβs), lβs, lγs) + log(tkf.δ) - log(tkf.μ)
+end_probability(from::TKF91State, tkf::TKF91, βs, γs) =
+    no_insertion_probability(from, max(insertion_branch(from), 1):length(βs), βs, γs) * (tkf.δ / tkf.μ)
 
 function drop_row(link::TKF91State{D}, row) where {D}
     row == 1 && return TKF91State(false, link.descendants, ntuple(_ -> false, D))
@@ -108,24 +107,23 @@ function link_states(D)
     return [ancestral; insertions]
 end
 
-transition_probability(tkf::TKF91, ts::AbstractVector, from, to) = transition_probability(tkf, fragment_logprobabilities(tkf, ts), from, to)
-function transition_probability(tkf::TKF91, (; lα, lβ, lγ)::NamedTuple, from::TKF91State, to::TKF91State)
-    return exp(next_logprobability(from, to, tkf, lβ, lγ) + (to.ancestor ? match_logprobability(to.matched, lα) : 0.0))
-end
-transition_probability(tkf::TKF91, (; lβ, lγ)::NamedTuple, from::TKF91State, ::End) = exp(end_logprobability(from, tkf, lβ, lγ))
-transition_probability(tkf::TKF91, logprobabilities::NamedTuple, ::Start, to) =
-    transition_probability(tkf, logprobabilities, immortal_link(length(logprobabilities.lα)), to)
+transition_probability(tkf::TKF91, ts::AbstractVector, from, to) = transition_probability(tkf, fragment_probabilities(tkf, ts), from, to)
+transition_probability(tkf::TKF91, (; α, β, γ)::NamedTuple, from::TKF91State, to::TKF91State) =
+    float(next_probability(from, to, tkf, β, γ) * (to.ancestor ? match_probability(to.matched, α) : one(eltype(α))))
+transition_probability(tkf::TKF91, (; β, γ)::NamedTuple, from::TKF91State, ::End) = float(end_probability(from, tkf, β, γ))
+transition_probability(tkf::TKF91, fragments::NamedTuple, ::Start, to) =
+    transition_probability(tkf, fragments, immortal_link(length(fragments.α)), to)
 
-function transition_probabilities(tkf::TKF91, (; lα, lβ, lγ)::NamedTuple, links::AbstractVector{<:TKF91State})
-    birth_death = log_birth_death_ratio(tkf)
-    no_insertions = [cumsum([zero(eltype(lβ)); [log1mexp(insertion_logprobability(from, branch, lβ, lγ)) for branch in eachindex(lβ)]]) for from in links]
-    matches = [to.ancestor ? match_logprobability(to.matched, lα) : zero(eltype(lα)) for to in links]
+function transition_probabilities(tkf::TKF91, (; α, β, γ)::NamedTuple, links::AbstractVector{<:TKF91State})
+    birth_death = birth_death_ratio(tkf)
+    no_insertions = [cumprod([one(eltype(β)); [1 - insertion_probability(from, branch, β, γ) for branch in eachindex(β)]]) for from in links]
+    matches = [to.ancestor ? match_probability(to.matched, α) : one(eltype(α)) for to in links]
     function link_transition(from, no_insertion, to, match)
         first_branch = max(insertion_branch(from), 1)
-        to.ancestor && return exp(no_insertion[end] - no_insertion[first_branch] + birth_death + match)
+        to.ancestor && return float(no_insertion[end] / no_insertion[first_branch] * birth_death * match)
         branch = insertion_branch(to)
-        (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return zero(first(no_insertion))
-        return exp(no_insertion[branch] - no_insertion[first_branch] + insertion_logprobability(from, branch, lβ, lγ))
+        (branch < first_branch || to.matched != pending_matches(from.matched, branch)) && return zero(float(first(no_insertion)))
+        return float(no_insertion[branch] / no_insertion[first_branch] * insertion_probability(from, branch, β, γ))
     end
     return [link_transition(from, no_insertion, to, match) for (from, no_insertion) in zip(links, no_insertions), (to, match) in zip(links, matches)]
 end
@@ -134,8 +132,8 @@ AlignmentHMM(tkf::TKF91, ts::AbstractVector) = AlignmentHMM(tkf, ts, Val(length(
 
 function AlignmentHMM(tkf::TKF91, ts::AbstractVector, ::Val{D}) where {D}
     states = link_states(D)
-    logprobabilities = fragment_logprobabilities(tkf, ts)
-    probability(from, to) = transition_probability(tkf, logprobabilities, from, to)
+    fragments = fragment_probabilities(tkf, ts)
+    probability(from, to) = transition_probability(tkf, fragments, from, to)
     return AlignmentHMM(states, probability.(Ref(Start()), states), probability.(states, permutedims(states)),
                         probability.(states, Ref(End())), probability(Start(), End()))
 end

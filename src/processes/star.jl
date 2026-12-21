@@ -52,45 +52,33 @@ function transdist_logpdfs(p::AbstractProcess, t::Real, nodes::AbstractVector, o
     return permutedims(logpdfs .-= [logpdf(statdist(p), node) for node in nodes]')
 end
 
-struct StarQuadrature{W<:AbstractVector{<:Real}, L<:AbstractVector{<:AbstractMatrix{<:Real}}}
+struct StarQuadrature{W<:AbstractVector, P<:AbstractVector{<:AbstractMatrix}}
     ancestor_weights::W
-    transdist_logpdfs::L
+    transdist_pdfs::P
 end
 
 function StarQuadrature(p::AbstractProcess, ts::AbstractVector{<:Real}, observations::AbstractVector{<:AbstractVector}; quadrature_rule::QuadratureRule=Grid())
     points, weights = quadrature(quadrature_rule, domain(p))
     nodes = collect(eachpoint(points))
-    ancestor_weights = [w * pdf(statdist(p), node) for (node, w) in zip(nodes, weights)]
+    ancestor_weights = [exp(ULogarithmic, log(w) + logpdf(statdist(p), node)) for (node, w) in zip(nodes, weights)]
     marginalise = Marginalise(quadrature_rule)
     return StarQuadrature(ancestor_weights,
-        [transdist_logpdfs(p, t, nodes, descendant_observations, marginalise) for (t, descendant_observations) in zip(ts, observations)])
+        [exp.(ULogarithmic, transdist_logpdfs(p, t, nodes, descendant_observations, marginalise)) for (t, descendant_observations) in zip(ts, observations)])
 end
 
-node_logweights(q::StarQuadrature, descendants, observation_indices) =
-    reduce(+, (q.transdist_logpdfs[descendant][:, index] for (descendant, index) in zip(descendants, observation_indices));
-           init=log.(q.ancestor_weights))
+node_weights(q::StarQuadrature, descendants, observation_indices) =
+    broadcast(*, q.ancestor_weights, (view(q.transdist_pdfs[d], :, i) for (d, i) in zip(descendants, observation_indices))...)
 
-function stardist_logpdfs(q::StarQuadrature, node_logweights::AbstractMatrix, descendant)
-    logpdfs = q.transdist_logpdfs[descendant]
-    scale(values, dims) = replace(maximum(values; dims), -Inf => 0.0)
-    weight_scales, observation_scales = scale(node_logweights, 2), scale(logpdfs, 1)
-    return log.(exp.(node_logweights .- weight_scales) * exp.(logpdfs .- observation_scales)) .+ weight_scales .+ observation_scales
-end
+stardist_pdfs(q::StarQuadrature, node_weights::AbstractMatrix, descendant) = node_weights * q.transdist_pdfs[descendant]
 
-function stardist_logpdfs(q::StarQuadrature, descendants::AbstractVector{Int})
-    logpdfs = q.transdist_logpdfs[descendants]
-    scales = [[isfinite(m) ? m : 0.0 for m in vec(maximum(l; dims=1, init=-Inf))] for l in logpdfs]
-    pdfs = [exp.(l .- s') for (l, s) in zip(logpdfs, scales)]
-    return [log(sum(w * prod(pdf[n, i] for (pdf, i) in zip(pdfs, Tuple(sites)); init=1.0)
-        for (n, w) in enumerate(q.ancestor_weights))) + sum(s[i] for (s, i) in zip(scales, Tuple(sites)); init=0.0)
-        for sites in CartesianIndices(Tuple(size.(logpdfs, 2)))]
-end
+stardist_pdfs(q::StarQuadrature, descendants::AbstractVector{Int}) =
+    [sum(node_weights(q, descendants, Tuple(sites))) for sites in CartesianIndices(Tuple(size.(q.transdist_pdfs[descendants], 2)))]
 
-function stardist_logpdfs(d::StarDistribution, sites::AbstractVector)
+function stardist_pdfs(d::StarDistribution, sites::AbstractVector)
     marginalise = Marginalise(d.quadrature_rule)
-    isempty(sites) && return fill(0.0)
-    length(sites) == 1 && return [logpdf(statdist(d.process), y, marginalise) for y in only(sites)]
-    length(sites) == 2 || return stardist_logpdfs(StarQuadrature(d.process, d.ts, sites; d.quadrature_rule), collect(eachindex(sites)))
+    isempty(sites) && return fill(one(ULogarithmic{Float64}))
+    length(sites) == 1 && return [exp(ULogarithmic, logpdf(statdist(d.process), y, marginalise)) for y in only(sites)]
+    length(sites) == 2 || return stardist_pdfs(StarQuadrature(d.process, d.ts, sites; d.quadrature_rule), collect(eachindex(sites)))
     first_sites, second_sites = sites
     observed(y) = !(y isa Missing) && !any(ismissing, y)
     rows, other_rows = findall(observed, first_sites), findall(!observed, first_sites)
@@ -101,5 +89,5 @@ function stardist_logpdfs(d::StarDistribution, sites::AbstractVector)
     table = zeros(promote_type(eltype(pulley), isempty(others) ? eltype(pulley) : eltype(others)), length(first_sites), length(second_sites))
     table[rows, :] .= pulley
     table[other_rows, :] .= others
-    return table
+    return exp.(ULogarithmic, table)
 end

@@ -52,141 +52,83 @@ end
 struct AlignmentPosterior{M<:AlignmentHMM,T<:AbstractArray,L<:Real} <: DiscreteDistribution{PathVariate}
     model::M
     forward_matrix::T
-    log_evidence::L # P(data | model)
+    evidence::L
 end
 
-# forward algorithm
-# column_logpdf(state index, pos)::Real
-function AlignmentPosterior!(table::AbstractArray{<:Real}, model::AlignmentHMM, column_logpdf)
-    lattice = CartesianIndices(size(table)[1:end-1])
-    table .= -Inf
-    table[first(lattice), 1] = 0 # first state is Start
-    offset(s) = predecessor(first(lattice), model.states[s])
-    groups = [(; states, transitions=permutedims(model.transitions[:, states]), sums=zeros(eltype(table), length(states)))
-              for states in (filter(s -> offset(s) == o, 2:length(model.states)) for o in unique(offset.(2:length(model.states))))]
-    scaled = zeros(eltype(table), length(model.states))
-    lp_column(s, pos) = model.states[s] isa End ? 0.0 : column_logpdf(s, Tuple(pos - first(lattice)))
-    for pos in lattice
-        for (; states, transitions, sums) in groups
-            prev = predecessor(pos, model.states[first(states)])
-            prev in lattice || continue
-            previous = @view table[prev, :]
-            shift = maximum(previous)
-            isfinite(shift) || continue
-            mul!(sums, transitions, scaled .= exp.(previous .- shift))
-            for (k, s) in enumerate(states)
-                table[pos, s] = log(sums[k]) + shift + lp_column(s, pos)
-            end
-        end
-    end
-    return AlignmentPosterior(model, table, table[last(lattice), length(model.states)])
-end
+abstract type ColumnEmissions{P} end
 
-# sparse forward algorithm over only possible_states(pos)
-function AlignmentPosterior!(table::AbstractArray{<:Real}, model::AlignmentHMM, column_logpdf, possible_states)
+function AlignmentPosterior!(table::AbstractArray, model::AlignmentHMM, emissions::ColumnEmissions,
+                             state_sets=[eachindex(model.states)], set_at=pos -> 1)
     lattice = CartesianIndices(size(table)[1:end-1])
     origin = first(lattice)
+    ending = length(model.states)
     offsets = [predecessor(origin, state) - origin for state in model.states]
-    scaled = similar(table)
-    shifts = similar(table, size(lattice))
-    function scale!(pos)
-        shift = maximum(source -> table[pos, source], possible_states(pos); init=oftype(first(table), -Inf))
-        shifts[pos] = shift
-        for source in possible_states(pos)
-            scaled[pos, source] = isfinite(shift) ? exp(table[pos, source] - shift) : zero(shift)
+    incoming = permutedims(model.transitions)
+    groups = [findall(==(offset), offsets[2:ending-1]) .+ 1 for offset in unique(offsets[2:ending-1])]
+    sources = [filter(!=(ending), collect(states)) for states in state_sets]
+    targets = [[intersect(group, states) for group in groups] for states in state_sets]
+    table .= zero(eltype(table))
+    table[origin, 1] = one(eltype(table))
+    for pos in lattice, (group, into) in zip(groups, targets[set_at(pos)])
+        previous = pos + offsets[first(group)]
+        previous in lattice || continue
+        from = sources[set_at(previous)]
+        cell = view(table, pos, into)
+        mul!(cell, view(incoming, into, from), view(table, previous, from))
+        for (k, s) in enumerate(into)
+            cell[k] *= pdf(emissions, s, Tuple(pos - origin))
         end
     end
-    function incoming(pos, s)
-        isfinite(shifts[pos]) || return shifts[pos]
-        total = zero(shifts[pos])
-        for source in possible_states(pos)
-            total += scaled[pos, source] * model.transitions[source, s]
-        end
-        return iszero(total) ? oftype(total, -Inf) : shifts[pos] + log(total)
-    end
-    table .= -Inf
-    table[origin, 1] = 0
     for pos in lattice
-        for s in possible_states(pos)
-            s == 1 && continue
-            previous = pos + offsets[s]
-            previous in lattice && (table[pos, s] = column_logpdf(s, Tuple(pos - origin)) + incoming(previous, s))
-        end
-        scale!(pos)
+        from = sources[set_at(pos)]
+        mul!(view(table, pos, ending:ending), view(incoming, ending:ending, from), view(table, pos, from))
     end
-    return AlignmentPosterior(model, table, incoming(last(lattice), length(model.states)))
+    return AlignmentPosterior(model, table, table[last(lattice), ending])
 end
 
-AlignmentPosterior(model::AlignmentHMM, column_logpdf, lengths::Tuple) =
-    AlignmentPosterior!(zeros(eltype(model.transitions), (lengths .+ 1)..., length(model.states)), model, column_logpdf)
+AlignmentPosterior(model::AlignmentHMM, emissions::ColumnEmissions{P}, lengths::Tuple) where {P} =
+    AlignmentPosterior!(zeros(promote_type(P, ULogarithmic{eltype(model.transitions)}), (lengths .+ 1)..., length(model.states)), model, emissions)
 
-abstract type ColumnEmissions{T<:Real} end
+log_evidence(posterior::AlignmentPosterior) = log(posterior.evidence)
+log_evidence(model::AlignmentHMM, emissions::ColumnEmissions, lengths::Tuple) = log_evidence(AlignmentPosterior(model, emissions, lengths))
 
-AlignmentPosterior(model::AlignmentHMM, column_logpdf::ColumnEmissions{T}, lengths::Tuple) where {T} =
-    AlignmentPosterior!(zeros(T, (lengths .+ 1)..., length(model.states)), model, column_logpdf)
-
-log_evidence(model::AlignmentHMM, column_logpdf, lengths::Tuple) = AlignmentPosterior(model, column_logpdf, lengths).log_evidence
-
-# backward sampling
-function Base.rand(rng::AbstractRNG,
-    posterior::AlignmentPosterior{<:AlignmentHMM{S}}) where {S}
+function Base.rand(rng::AbstractRNG, posterior::AlignmentPosterior{<:AlignmentHMM{S}}) where {S}
     model, table = posterior.model, posterior.forward_matrix
-    lP = log.(model.transitions)
     pos = last(CartesianIndices(size(table)[1:end-1]))
     s = length(model.states)
     path = S[]
     while !(model.states[s] isa Start)
         model.states[s] isa End || push!(path, model.states[s])
         pos = predecessor(pos, model.states[s])
-        s = rand(rng, Categorical(softmax(table[pos, :] .+ lP[:, s])))
+        weights = [model.states[source] isa End ? zero(table[pos, source]) : table[pos, source] * model.transitions[source, s] for source in eachindex(model.states)]
+        s = rand(rng, Categorical(float.(weights ./ sum(weights))))
     end
     return reverse!(path)
 end
 
-function posterior_marginals!(backward_matrix::AbstractArray{Float64}, posterior::AlignmentPosterior, column_logpdf)
-    (; model, forward_matrix, log_evidence) = posterior
+function posterior_marginals!(backward_matrix::AbstractArray, posterior::AlignmentPosterior, emissions::ColumnEmissions)
+    (; model, forward_matrix, evidence) = posterior
     lattice = CartesianIndices(size(forward_matrix)[1:end-1])
     origin = first(lattice)
-    num_states = length(model.states)
-    offsets = [CartesianIndex(column(state)) for state in model.states[2:end-1]]
-    groups = [(; offset, indices, transitions=model.transitions[:, indices], unweighted_counts=zeros(num_states, length(indices)), logpdfs=zeros(length(indices)))
-              for (offset, indices) in ((o, [s + 1 for s in eachindex(offsets) if offsets[s] == o]) for o in unique(offsets))]
-    accumulated, sums, scaled_forward = fill(-Inf, num_states), zeros(num_states), zeros(num_states)
-    backward_matrix .= -Inf
-    backward_matrix[last(lattice), :] .= log.(model.transitions[:, num_states])
-    for pos in Iterators.drop(reverse(lattice), 1)
-        accumulated .= -Inf
-        forward_shift = maximum(@view forward_matrix[pos, :])
-        scaled_forward .= exp.(@view(forward_matrix[pos, :]) .- forward_shift)
-        for (; offset, indices, transitions, unweighted_counts, logpdfs) in groups
-            next = pos + offset
-            next in lattice || continue
-            map!(s -> column_logpdf(s, Tuple(next - origin)) + backward_matrix[next, s], logpdfs, indices)
-            shift = maximum(logpdfs)
-            isfinite(shift) || continue
-            mul!(sums, transitions, logpdfs .= exp.(logpdfs .- shift))
-            accumulated .= logaddexp.(accumulated, log.(sums) .+ shift)
-            isfinite(forward_shift) && BLAS.ger!(exp(forward_shift + shift - log_evidence), scaled_forward, logpdfs, unweighted_counts)
+    ending = length(model.states)
+    emitting = 2:ending - 1
+    offsets = [predecessor(origin, state) - origin for state in model.states]
+    transitions = model.transitions
+    outgoing = zeros(eltype(backward_matrix), ending)
+    flows = zeros(eltype(backward_matrix), ending, ending)
+    backward_matrix .= zero(eltype(backward_matrix))
+    backward_matrix[last(lattice), :] .= transitions[:, end]
+    for pos in reverse(lattice)
+        pos == last(lattice) && continue
+        for t in emitting
+            next = pos - offsets[t]
+            outgoing[t] = next in lattice ? pdf(emissions, t, Tuple(next - origin)) * backward_matrix[next, t] : zero(evidence)
         end
-        backward_matrix[pos, :] .= accumulated
+        mul!(view(backward_matrix, pos, :), view(transitions, :, emitting), view(outgoing, emitting))
+        flows .+= view(forward_matrix, pos, :) .* transpose(outgoing)
     end
-    transition_counts = zeros(num_states, num_states)
-    for (; indices, transitions, unweighted_counts) in groups
-        transition_counts[:, indices] .= transitions .* unweighted_counts
-    end
-    emitting = 1:num_states-1
-    transition_counts[emitting, num_states] .= exp.(forward_matrix[last(lattice), emitting] .+ log.(model.transitions[emitting, num_states]) .- log_evidence)
+    flows[:, end] .= forward_matrix[last(lattice), :]
+    flows[end, end] = zero(evidence)
+    transition_counts = float.(flows .* transitions ./ evidence)
     return (; backward_matrix, transition_counts)
-end
-
-function expected_logjoint(model::AlignmentHMM, column_logpdf, posterior::AlignmentPosterior,
-                           backward_matrix::AbstractArray{<:Real}, transition_counts::AbstractMatrix{<:Real})
-    (; forward_matrix, log_evidence) = posterior
-    lattice = CartesianIndices(size(forward_matrix)[1:end-1])
-    total = sum(count * log(prob) for (count, prob) in zip(transition_counts, model.transitions) if count > 0)
-    for s in 2:length(model.states)-1, pos in lattice
-        prob = exp(forward_matrix[pos, s] + backward_matrix[pos, s] - log_evidence)
-        prob > 0 && (total += prob * column_logpdf(s, Tuple(pos - first(lattice))))
-    end
-    return total
 end

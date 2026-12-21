@@ -10,6 +10,7 @@ import FastGaussQuadrature
 
 using LinearAlgebra
 import ExponentialUtilities: exponential!
+using LogarithmicNumbers: ULogarithmic
 using LogExpFunctions
 
 import BioStructures
